@@ -143,6 +143,10 @@ textarea{min-height:96px;resize:vertical}
 .seg button.on{border-color:var(--main);background:var(--tint);color:var(--main-dark);font-weight:700}
 .tg{display:flex;flex-wrap:wrap;gap:6px}.tg button{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:7px 12px;font-size:14px}
 .tg button.on{border-color:var(--main);background:var(--main);color:#fff;font-weight:600}
+.gmem{margin-top:8px;padding:8px 12px;border-radius:12px;background:var(--tint);font-size:14px;line-height:1.6}.gmem div+div{margin-top:4px}.gmem b{color:var(--main-dark)}
+.rpend{margin-top:8px;padding:10px 12px;border-radius:12px;border:2px solid var(--orange,#E08A2E);background:#FFF6EA;color:#7A4300;font-size:14px;line-height:1.6}.rpend b{font-size:15px}.rpend a{color:var(--red);margin-left:6px}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .rpend{background:#3A2A12;color:#F0C080}}
+#rSend.hot{animation:hot 1.2s ease-in-out infinite}@keyframes hot{50%{box-shadow:0 0 0 5px rgba(224,138,46,.45)}}
 .sub2{margin-top:8px;padding:10px;border:1px dashed var(--border);border-radius:12px;background:var(--card)}
 .sgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.sgrid button{border:1px solid var(--border);background:var(--bg);border-radius:8px;padding:7px 2px;font-size:13px}
 .sgrid button.on{border-color:var(--main);background:var(--tint);color:var(--main-dark);font-weight:700}
@@ -226,6 +230,7 @@ textarea{min-height:96px;resize:vertical}
     <div class="fld"><span>完成期限 *</span><input type="date" id="eDue"></div>
     <div class="fld"><span>重要性</span><div class="seg" id="eImpSeg"><button type="button" data-v="★">★ 一般</button><button type="button" data-v="★★">★★ 重要</button><button type="button" data-v="★★★">★★★ 緊急</button></div></div>
     <div class="fld"><span>交辦對象 *（可複選）</span><div class="tg" id="eTg"></div>
+      <div class="gmem hide" id="eGrpMem"></div>
       <div class="sub2 hide" id="eStoresBox"><div class="msg" style="margin:0 0 6px">選門市（誰登入這家店都看得到）</div><div class="sgrid" id="eStores"></div></div>
       <div class="sub2 hide" id="ePeopleBox"><div class="msg" style="margin:0 0 6px">專案編組／指定人員：依部門、店別點名字加入（可複選，再點一次取消）</div>
         <div class="selc" id="eSel"></div>
@@ -628,7 +633,7 @@ $('dBody').addEventListener('click', function(e){
   if (e.target.id==='rQuick') return sendReply('收到已完成');
   var rt = e.target.closest('[data-retry]'); if (rt) { e.preventDefault(); return retryReply(rt.getAttribute('data-retry')); }
   var dp = e.target.closest('[data-drop]'); if (dp) { e.preventDefault(); return dropReply(dp.getAttribute('data-drop')); }
-  var rm = e.target.closest('[data-rm]'); if (rm) { S.files.splice(Number(rm.getAttribute('data-rm')),1); showFiles(); return; }
+  var rm = e.target.closest('[data-rm]'); if (rm) { e.preventDefault(); S.files.splice(Number(rm.getAttribute('data-rm')),1); showFiles(); return; }
   var b = e.target.closest('[data-act]'); if (!b) return;
   var w = byId(S.open); if (!w) return;
   var a = b.getAttribute('data-act');
@@ -653,9 +658,15 @@ $('dShare').addEventListener('click', function(){
   if (navigator.share) { navigator.share({ title:'工作清單', text:(byId(S.open)||{}).item||'', url:u }).catch(function(){}); return; }
   (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function(){ toast('已複製連結'); }).catch(function(){ prompt('複製這個連結', u); });
 });
+/* 2026-11-30 經營者：選了檔案後沒有任何訊息，不知道要再按「送出回覆」才會上傳 → 顯示提醒框、送出鈕改字並閃 */
 function showFiles(){
   var el = $('rFiles'); if (!el) return;
-  el.innerHTML = S.files.map(function(f,i){ return '📎 '+esc(f.name)+'（'+fmtSize(f.size)+'） <a href="#" data-rm="'+i+'" style="color:var(--red)">移除</a>'; }).join('<br>');
+  var n = S.files.length, sb = $('rSend');
+  el.className = n ? 'rpend' : 'files';
+  el.innerHTML = n ? '<b>⚠️ 已選 '+n+' 個檔案，還沒上傳</b><br>請按上面的「⬆ 送出回覆」才會送出（可以先打字說明再按）<br>'+
+    S.files.map(function(f,i){ return '📎 '+esc(f.name)+'（'+fmtSize(f.size)+'）<a href="#" data-rm="'+i+'">移除</a>'; }).join('<br>') : '';
+  if (sb) { sb.textContent = n ? '⬆ 送出回覆（'+n+' 個檔案）' : '送出回覆'; sb.classList.toggle('hot', n>0); }
+  if (n && el.scrollIntoView) el.scrollIntoView({ block:'nearest', behavior:'smooth' });
 }
 /* 照片先縮到長邊 1600、JPEG 0.85（手機原圖 3～5MB，上傳慢）；縮不了（HEIC 等）就傳原檔 */
 function shrink(file){
@@ -745,7 +756,21 @@ function renderTg(){
   $('eStoresBox').classList.toggle('hide', !(t.stores.length>0||S.showStores) || t.all);
   $('eStores').innerHTML = STORES.map(function(s){ return '<button type="button" data-s="'+s[0]+'"'+(t.stores.indexOf(s[0])>=0?' class="on"':'')+'>'+s[0]+'號店<br><small>'+esc(s[1])+'</small></button>'; }).join('');
   $('ePeopleBox').classList.toggle('hide', !(t.people.length>0||S.showPeople));
+  renderGrpMem();
   $('eSel').innerHTML = t.people.map(function(n,i){ return '<span>'+esc(n)+'<a href="#" data-del="'+i+'">✕</a></span>'; }).join('');
+}
+/* 2026-11-30 經營者：選了群組（含全體店長）要列出這些人的名字 */
+function renderGrpMem(){
+  var t=S.tg, G=groupsMeta(), m=S.meta||{}, rows=[];
+  if (t.all) {
+    var op=openStores(), mg=[];
+    STORES.forEach(function(s){ if (op.indexOf(s[0])<0) return; var l=(m.stores&&m.stores[s[0]])||[], k=l.filter(function(x){ return x.role&&/店長/.test(x.role); }).map(function(x){ return x.name; });
+      mg.push(s[0]+'號店 '+s[1]+(k.length?'（'+k.join('、')+'）':'')); });
+    rows.push('<div><b>全體店長</b>（'+op.length+' 家店，各店登入都看得到）：'+esc(mg.join('、'))+'</div>');
+  }
+  t.groups.forEach(function(g){ var l=G[g]||[]; rows.push('<div><b>'+esc(g)+'</b>（'+l.length+' 人）：'+(l.length?esc(l.join('、')):'還沒有成員')+'</div>'); });
+  $('eGrpMem').innerHTML = rows.join('');
+  $('eGrpMem').classList.toggle('hide', !rows.length);
 }
 $('eTg').addEventListener('click', function(e){
   var b=e.target.closest('[data-k]'); if(!b) return; var k=b.getAttribute('data-k'), t=S.tg;
