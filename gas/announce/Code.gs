@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v17';   // 2026-11-30 v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v17.1';   // 2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1767,7 +1767,9 @@ function mailNewWork_(wid, item, tgAdd, by, byName, due, imp, text, isTransfer) 
     return n;
   } catch (e) { log_('Email', 'mailNewWork', wid, false, errMsg_(e)); return 0; }
 }
-/* ③ 每天 09:30：今天／明天到期、還沒回覆 → 一人一封（同一天只寄一次） */
+/* ③ 每天 09:30：今天／明天到期、還沒回覆 → 一人一封（同一天只寄一次）
+   v17.1（2026-11-30 經營者：「到期未回覆只要發 1 次就好，後續就不要再發，節省 google mail 用量」）：
+   每件工作（含期限）對每個人只提醒一次，記在指令碼屬性 MD|工作|期限|名字；改期限＝新的一次；工作完成／刪除／回覆後自動清掉紀錄。推播 pushDueDaily 不受影響。 */
 function mailDueDaily_() {
   try {
     var pr = PropertiesService.getScriptProperties(), tdy = today_();
@@ -1776,7 +1778,8 @@ function mailDueDaily_() {
     listCacheClear_();
     var rows = appWork_({}, '系統').data.rows, G = appGroups_(), book = mailBook_(), R = appRoster_();
     /* 可能的收件人：所有交辦對象展開後的人（店長帶店號，回覆以店算） */
-    var cand = {}, sent = 0, n = 0;
+    var cand = {}, sent = 0, n = 0, skip = 0, all = pr.getProperties(), done = {}, live = {};
+    Object.keys(all).forEach(function (k) { if (k.indexOf('MD|') === 0) done[k] = 1; });
     rows.forEach(function (w) {
       if (!w.due_date || w.due_date > tmr || w.progress === '已完成' || w.progress === '暫停') return;
       mailPeopleOf_(appTgOf_(w, G), G).forEach(function (x) { if (!cand[x.name] || x.as) cand[x.name] = x; });
@@ -1784,18 +1787,26 @@ function mailDueDaily_() {
     Object.keys(cand).forEach(function (nm) {
       var who = cand[nm], em = book[nm]; if (!em) return;
       var list = appPendingFor_(rows, G, { as: who.as, name: nm }).filter(function (w) { return w.due_date && w.due_date <= tmr; });
+      list.forEach(function (w) { live[mdKey_(w, nm)] = 1; });
+      var all0 = list.length; list = list.filter(function (w) { return !done[mdKey_(w, nm)]; }); skip += all0 - list.length;   /* v17.1：提醒過的不再寄 */
       if (!list.length) return;
       list.sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; });
       var li = list.map(function (w) { return '<li style="margin:6px 0"><a href="' + mailEsc_(APP_URL + '#w=' + encodeURIComponent(w.work_id)) + '" style="color:#1f8a8a;font-weight:bold">' + mailEsc_(w.item) + '</a><br><span style="color:#666;font-size:13px">期限 ' + mailEsc_(w.due_date) + (w.due_date < tdy ? '（已過期）' : (w.due_date === tdy ? '（今天）' : '（明天）')) + (w.importance ? '｜' + mailEsc_(w.importance) : '') + '</span></li>'; }).join('');
       var inner = '<p style="margin:0 0 6px">' + mailEsc_(nm) + ' 你好，下面 ' + list.length + ' 件工作今天或明天到期，你還沒回覆：</p><ul style="padding-left:20px;margin:0">' + li + '</ul>';
       n++;
-      sent += mailSend_([em], '【到期提醒】' + list.length + ' 件工作今天或明天到期', mailWrap_('⏰ 有工作快到期', inner, APP_URL, '打開工作清單'), 'due');
+      var ok = mailSend_([em], '【到期提醒】' + list.length + ' 件工作今天或明天到期', mailWrap_('⏰ 有工作快到期', inner, APP_URL, '打開工作清單'), 'due');
+      sent += ok;
+      if (ok) { var mk = {}; list.forEach(function (w) { mk[mdKey_(w, nm)] = tdy; }); pr.setProperties(mk); }   /* 寄成功才記，寄失敗（額度不夠）明天再試 */
     });
+    /* 清掉已不需要提醒的紀錄（完成、刪除、已回覆、改期限） */
+    var gone = Object.keys(done).filter(function (k) { return !live[k]; });
+    gone.forEach(function (k) { pr.deleteProperty(k); });
     pr.setProperty('MAIL_DUE_DAY', tdy);
-    log_('Email', 'mailDue', 'due', true, '到期提醒寄 ' + sent + '／' + n + ' 位');
+    log_('Email', 'mailDue', 'due', true, '到期提醒寄 ' + sent + '／' + n + ' 位' + (skip ? '｜提醒過不再寄 ' + skip + ' 件次' : '') + (gone.length ? '｜清紀錄 ' + gone.length : ''));
     return sent;
   } catch (e) { log_('Email', 'mailDue', 'due', false, errMsg_(e)); return 0; }
 }
+function mdKey_(w, nm) { return 'MD|' + w.work_id + '|' + w.due_date + '|' + nm; }
 /* 測試：體驗中心登入後，寄一封測試信給自己（名字要在 dim_app_email）或帶 to_name 指定人；dry＝只算收件人、不寄 */
 function appMailTest_(p) {
   var w = appWho_(p); if (!w.hq) throw fail_('只有體驗中心可以測試寄信', 'deny');
