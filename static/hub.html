@@ -1082,24 +1082,41 @@ loadFresh();
 }
 
 /* 各儀表板最後更新（決策中心後台 action=fresh，後台暫存 30 分鐘；這個分頁 sessionStorage 記 10 分鐘，各儀表板頁共用同一份 dsb_fresh_v1）。
-   讀不到就寫「最後更新：讀取失敗」，不影響卡片其他內容 */
+   2026-11-30 經營者：「最後更新讀取失敗」看起來像壞掉 → 改成讀不到時自動再試：
+   這一輪（最多 3 發、75 秒）都沒回 → 顯示「稍後自動再讀…」，隔 1、2、5、10、10 分鐘再試一輪（FRESH_RETRY）；
+   切回這個分頁時若還沒讀到就馬上再試；全部試完仍讀不到才寫「暫時讀不到（不影響使用）」。不影響卡片其他內容 */
 const FRESH_SK = 'dsb_fresh_v1';
-function paintFresh(d) {
+const FRESH_RETRY = [60000, 120000, 300000, 600000, 600000];
+let freshRound = 0, freshOk = false, freshBusy = false, freshTimer = null;
+function paintFresh(d, why) {
 document.querySelectorAll('[data-fresh]').forEach(el => {
-const it = d && d.items ? d.items[el.dataset.fresh] : null;
 el.classList.remove('wait', 'warn');
-if (!it || it.err || !it.txt) { el.textContent = '🕒 最後更新：讀取失敗'; el.classList.add('wait'); return; }
+if (!d) { el.textContent = why === 'giveup' ? '🕒 最後更新：暫時讀不到（不影響使用）' : '🕒 最後更新：稍後自動再讀…'; el.classList.add('wait'); return; }
+const it = d.items ? d.items[el.dataset.fresh] : null;
+if (!it || it.err || !it.txt) { el.textContent = '🕒 最後更新：暫無資料'; el.classList.add('wait'); return; }
 if (it.warn) el.classList.add('warn');
 el.textContent = (it.warn ? '⚠️ ' : '🕒 ') + it.txt;
 });
 }
+function freshFailed() {
+freshBusy = false;
+if (freshRound >= FRESH_RETRY.length) { paintFresh(null, 'giveup'); return; }
+paintFresh(null, 'retry');
+clearTimeout(freshTimer);
+freshTimer = setTimeout(loadFresh, FRESH_RETRY[freshRound++]);
+}
+document.addEventListener('visibilitychange', () => {   /* 切回首頁時還沒讀到 → 馬上再試，不等排定時間 */
+if (document.visibilityState === 'visible' && !freshOk && !freshBusy && freshRound > 0) { clearTimeout(freshTimer); loadFresh(); }
+});
 function loadFresh() {
-try { const c = JSON.parse(sessionStorage.getItem(FRESH_SK) || 'null'); if (c && Date.now() - c.t < 600000 && c.d && c.d.items) { paintFresh(c.d); return; } } catch (_) {}
+try { const c = JSON.parse(sessionStorage.getItem(FRESH_SK) || 'null'); if (c && Date.now() - c.t < 600000 && c.d && c.d.items) { freshOk = true; paintFresh(c.d); return; } } catch (_) {}
+freshBusy = true;
 /* Google 網頁應用程式偶爾回錯誤頁或很慢：8 秒沒回就並行補一發、20 秒再補一發，誰先回用誰（最多 3 發、75 秒） */
 let over = false, fired = 0, fails = 0;
 const timers = [];
 const done = (d) => { if (over) return; over = true; timers.forEach(clearTimeout);
-if (!d) { paintFresh(null); return; }
+if (!d) { freshFailed(); return; }
+freshOk = true; freshBusy = false; clearTimeout(freshTimer);
 try { sessionStorage.setItem(FRESH_SK, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
 paintFresh(d); };
 const fire = () => {
