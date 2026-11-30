@@ -375,7 +375,8 @@ window.SpoonHint=(function(){
   #tab-apply #apFrQ{font-size:15px;padding:8px 10px;border:1px solid #D8C8BF;border-radius:8px;font-family:inherit}
   #tab-apply .ap-frres{max-height:56vh;overflow:auto;margin-top:6px}
   #tab-apply .ap-frg{margin:10px 0 4px}
-  #tab-apply .ap-frgh{font-weight:700;color:#00695C;padding:4px 0;border-bottom:2px solid #B2DFDB}
+  #tab-apply .ap-frgh{font-weight:700;color:#00695C;padding:4px 0;border-bottom:2px solid #B2DFDB;cursor:pointer}
+  #tab-apply details.ap-frg:not([open]) .ap-frgh{border-bottom-color:#E7E0DA}   /* 2026-11-30 收合的檔期 */
   #tab-apply .ap-frg table{width:100%;border-collapse:collapse;table-layout:fixed}
   #tab-apply .ap-frg td{padding:6px 4px;border-bottom:1px solid #EFE6E0;vertical-align:middle;overflow-wrap:anywhere}
   #tab-apply .ap-frg td.ap-frseq{white-space:nowrap;color:#6D5D57;width:58px}
@@ -4980,7 +4981,7 @@ function copyLink(){var e=document.getElementById('apLinkTxt');if(!e)return;copy
    listReqs（主廚／管理者）一次讀全部申請表 → 在這台電腦篩選：關鍵字（甜點名稱、檔期名稱、狀態、誰改的、系統單號；空白隔開＝每個字都要有）＋檔期＋狀態；
    依檔期分組（新的檔期在上面）、每組照第幾支排；「打開」＝loadReq 載回那一支。
    中文輸入：搜尋框只建一次，打字只重畫結果區 #apFrRes；選字中（composition／__ime.on）不搜尋，選完字才搜 */
-var FR={list:null,G:{},order:[],q:'',cid:'',st:'',at:0};
+var FR={list:null,G:{},order:[],q:'',cid:'',st:'',at:0,op:{}};   /* op：「全部檔期」時使用者點開的檔期（2026-11-30 預設收合） */
 function findReqDialog(){var c=getCred('主廚')||getCred('管理者');if(c){openFind(c);return}
   askCred(null,'查申請表要主廚（或管理者）密碼。',function(cr,res){openFind(cr,(res&&res.ok&&res.act==='listReqs')?res:null)},
     function(cr,onR){return apiPost({action:'listReqs',role:cr.role,password:cr.pw},onR)},true)}
@@ -4999,7 +5000,7 @@ function openFind(cr,pre){
   q.addEventListener('compositionstart',function(){comp=true});
   q.addEventListener('compositionend',function(){comp=false;go()});
   q.addEventListener('input',function(e){if(comp||e.isComposing)return;go()});
-  sc.onchange=function(){FR.cid=sc.value;draw()};ss.onchange=function(){FR.st=ss.value;draw()};
+  sc.onchange=function(){FR.cid=sc.value;FR.op={};draw()};ss.onchange=function(){FR.st=ss.value;draw()};
   /* 2026-11-30 經營者：「↗ 新分頁」＝用申請表連結模式在新分頁打開那一支（#sign=檔期&k=通行碼&view=1&r=單號）；
      清單不關、可連續開好幾支；連結模式不讀也不存這台電腦的草稿。通行碼先用這台電腦記住的（rcp:camplink），沒有才讀 getCampaign（lite）。
      沒記住時要等讀完才知道網址 → 按下當下先開空白分頁（才不會被瀏覽器擋），讀到再導過去 */
@@ -5038,14 +5039,17 @@ function openFind(cr,pre){
     var by={};hit.forEach(function(x){var k=x.campaign_id||'';(by[k]=by[k]||[]).push(x)});
     info.innerHTML=!FR.list.length?'系統上還沒有任何申請表。':hit.length?'找到 <b>'+hit.length+'</b> 支'+(hit.length<FR.list.length?'（全部 '+FR.list.length+' 支）':'')+'，依檔期排、新的在上面':'沒有符合的申請表——換個字試試，或把檔期、狀態改回「全部」。';
     res.innerHTML=FR.order.filter(function(k){return by[k]}).map(function(k){var g=FR.G[k],L=by[k].slice().sort(function(a,b){return (parseInt(a.seq,10)||0)-(parseInt(b.seq,10)||0)});
-      return '<div class="ap-frg"><div class="ap-frgh">🗓 '+esc(g.name)+(g.from?' <span class="ap-muted">'+esc(g.from)+' 起</span>':'')+(g.arch?' <span class="ap-muted">［已封存］</span>':'')+' <span class="ap-muted">・'+L.length+' 支</span></div>'
+      /* 2026-11-30 經營者：檔期選「全部檔期」時，各檔期預設收合、點一下才打開（選了單一檔期或有打搜尋字＝直接展開） */
+      var opn=!!FR.cid||toks.length>0||!!FR.op[k];
+      return '<details class="ap-frg" data-frk="'+esc(k)+'"'+(opn?' open':'')+'><summary class="ap-frgh">🗓 '+esc(g.name)+(g.from?' <span class="ap-muted">'+esc(g.from)+' 起</span>':'')+(g.arch?' <span class="ap-muted">［已封存］</span>':'')+' <span class="ap-muted">・'+L.length+' 支</span></summary>'
         +'<table><tbody>'+L.map(function(x){var lk=LOCK_ST[x.status],cur=x.req_id===AP.head.req_id;
           return '<tr'+(cur?' class="ap-frcur"':'')+'><td class="ap-frseq">'+esc(seqTxt(x.seq)||'—')+'</td>'
             +'<td><b>'+esc(x.name||'（未命名）')+'</b>'+(cur?' <span class="ap-muted">（畫面上這一支）</span>':'')
             +'<div class="ap-muted">'+(x.price!==''&&x.price!=null?'定價 '+esc(x.price)+'｜':'')+'最後更新 '+esc(String(x.updated_at||'').slice(0,16))+(x.updated_by?'（'+esc(x.updated_by)+'）':'')+'</div></td>'
             +'<td><span class="ap-badge'+(lk?' lk':'')+'">'+esc(x.status||'草稿')+'</span></td>'
             +'<td><button class="ap-btn2 ap-mini" type="button" data-fro="'+esc(x.req_id)+'" title="在這個畫面打開（取代畫面上的申請表）｜系統單號 '+esc(x.req_id)+'">'+(lk?'打開看':'打開')+'</button>'
-            +(x.campaign_id?'<button class="ap-btn2 ap-mini ap-frnew" type="button" data-frt="'+esc(x.req_id)+'" data-frc="'+esc(x.campaign_id)+'" title="在新分頁打開這一支：這個清單留著，可以連續開好幾支對照；不會動到這台電腦的草稿">↗ 新分頁</button>':'')+'</td></tr>'}).join('')+'</tbody></table></div>'}).join('')}
+            +(x.campaign_id?'<button class="ap-btn2 ap-mini ap-frnew" type="button" data-frt="'+esc(x.req_id)+'" data-frc="'+esc(x.campaign_id)+'" title="在新分頁打開這一支：這個清單留著，可以連續開好幾支對照；不會動到這台電腦的草稿">↗ 新分頁</button>':'')+'</td></tr>'}).join('')+'</tbody></table></details>'}).join('');
+    res.querySelectorAll('details.ap-frg').forEach(function(d){d.addEventListener('toggle',function(){if(!FR.cid&&!toks.length)FR.op[d.getAttribute('data-frk')]=d.open})})}
   if(pre){fill(pre);return}
   if(FR.list){fillSel();info.innerHTML+=' <span class="ap-muted">（更新清單中…）</span>'}   /* 上次讀過：先顯示，背景讀最新 */
   apiPost({action:'listReqs',role:cr.role,password:cr.pw},function(k){if(!FR.list)info.textContent='連線不穩，自動重試中（第 '+k+' 次）…'}).then(function(r){
