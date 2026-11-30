@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v15';   // 2026-11-30 v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v16';   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -423,7 +423,7 @@ function rate_(key, max, sec, msg) {
    附檔：每則 ≤ DISC_MAX_FILES 個、每個 ≤10MB、合計 ≤20MB、副檔名要在 DISC_EXT；存「工作討論附檔/<工作編號>/」（只在根資料夾底下建）。
    先全部檢查完才建檔，避免檢查到一半失敗留下孤兒檔。 */
 function discussAdd_(p, who) {
-  var id = str_(p.work_id), w = load_('fact_work', true), row = w.rows.filter(function (x) { return x.work_id === id && x.deleted !== 'Y'; })[0];
+  var id = str_(p.work_id), row = id ? workRowLite_(id) : null;   /* v16：只找這一列，不整張讀 */
   if (!id || !row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
   var author = cleanTxt_(p.author, 30).replace(/\s+/g, ' ').trim();
   if (!author) throw fail_('請填寫你的名字', 'invalid');
@@ -456,13 +456,15 @@ function discussAdd_(p, who) {
       att.push({ name: b.blob.getName(), size: b.size, mime: b.blob.getContentType(), id: f.getId(), url: f.getUrl() });
     });
   }
-  var d = load_('fact_work_discuss');
+  var d = sheetTail_('fact_work_discuss');   /* v16：不再整張讀（4,000 多列），只抓表頭、最後列號 */
   var o = { work_id: id, author: author, ts: now_(), text: text, disc_id: 'D' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 900 + 100),
     role: role, att: att.length ? JSON.stringify(att) : '', src: 'web', deleted: '', deleted_at: '' };
-  put_(d, nextRow_(d), o);
-  d.rows.push(o);
-  pushReply_(id, author, role);   /* v12 推播 */
-  return { id: id, data: { disc_id: o.disc_id, discuss: discBy_(d.rows)[id] || [] },
+  putRow_(d, nextRow_(d), o);   /* v16：一次寫整列（原本一格一格寫，約 20 次試算表呼叫） */
+  /* v16：App 帶 pushLater＝先回應、推播由 App 另外呼叫 discussPush（回覆不用等推播）；電腦版沒帶照舊當場推 */
+  if (!p.pushLater) pushReply_(id, author, role);
+  else { try { CacheService.getScriptCache().put('dpush:' + o.disc_id, JSON.stringify({ id: id, author: author, role: role }), 21600); } catch (ce) { } }
+  var mine = discOf_(id);
+  return { id: id, data: { disc_id: o.disc_id, discuss: mine },
     msg: '留言 ' + o.disc_id + '：' + author + (role ? '（' + role + '）' : '') + '｜' + row.item + (att.length ? '｜附檔 ' + att.length + ' 個' : '') };
 }
 /* v5 一次性升級（2026-10-07，在編輯器執行；可重跑）：
@@ -580,6 +582,38 @@ function putCols_(t, rowNo, obj, pred) {
     if (!NUM_COLS[h]) rg.setNumberFormat('@');
     rg.setValue(cell_(h, obj[h]));
   });
+}
+/* v16：用 work_id 找 fact_work 的一列（TextFinder），只回 item／deleted 等文字欄；找不到或已刪回 null */
+function workRowLite_(id) {
+  var sh = ss_().getSheetByName('fact_work'), H = TABS.fact_work, ci = H.indexOf('work_id') + 1;
+  var hits = sh.getRange(1, ci, sh.getLastRow(), 1).createTextFinder(id).matchEntireCell(true).findAll();
+  for (var i = 0; i < hits.length; i++) {
+    var r = hits[i].getRow(); if (r < 2) continue;
+    var v = sh.getRange(r, 1, 1, H.length).getValues()[0], o = { _row: r };
+    H.forEach(function (h, j) { if ((SEG_COLS.fact_work || []).indexOf(h) < 0) o[h] = NUM_COLS[h] ? v[j] : str_(v[j]); });
+    if (o.work_id === id && o.deleted !== 'Y') return o;
+  }
+  return null;
+}
+/* v16：只拿表頭＋列數（不讀資料），給「只要新增一列」的寫入用 */
+function sheetTail_(name) { var sh = ss_().getSheetByName(name); if (!sh) throw fail_('找不到分頁 ' + name, 'setup'); return { sh: sh, H: TABS[name], rows: [] }; }
+/* v16：一次寫整列；文字欄先設純文字格式（跟 putCols_ 一樣），沒給的欄位留空 */
+function putRow_(t, rowNo, obj) {
+  var H = t.H, rg = t.sh.getRange(rowNo, 1, 1, H.length);
+  rg.setNumberFormats([H.map(function (h) { return NUM_COLS[h] ? 'General' : '@'; })]);
+  rg.setValues([H.map(function (h) { return obj[h] === undefined ? '' : cell_(h, obj[h]); })]);
+}
+/* v16：只讀某件工作的留言（用 TextFinder 找列號，不整張讀） */
+function discOf_(id) {
+  var t = sheetTail_('fact_work_discuss'), H = t.H, out = [];
+  var hits = t.sh.getRange('A:A').createTextFinder(id).matchEntireCell(true).findAll();
+  hits.forEach(function (c) {
+    var r = c.getRow(); if (r < 2) return;
+    var v = t.sh.getRange(r, 1, 1, H.length).getValues()[0], o = { _row: r };
+    H.forEach(function (h, j) { o[h] = NUM_COLS[h] ? v[j] : str_(v[j]); });
+    out.push(o);
+  });
+  return discBy_(out)[id] || [];
 }
 function cell_(h, v) { if (v === null || v === undefined) return ''; if (NUM_COLS[h]) { if (v === '') return ''; var n = Number(v); return isFinite(n) ? n : 0; } return safe_(str_(v)); }
 function safe_(s) { return /^[=+'@-]/.test(s) ? "'" + s : s; }
@@ -1343,7 +1377,9 @@ function appWorkCols_() {
   need.forEach(function (i) { sh.getRange(1, i + 1).setValue(H[i]).setFontWeight('bold').setBackground('#FFF3E0'); });
   log_('升級程式', 'appWorkCols', '', true, 'fact_work 補表頭 ' + need.map(function (i) { return H[i]; }).join('、') + '；備份 ' + bk + '；資料列 ' + Math.max(0, sh.getLastRow() - 1));
 }
-function appCanEdit_(w, row) { return w.hq || String(row.creator_store || '') === w.key; }
+/* v16（2026-11-30 經營者：「只有發出者能改，進來回答的人只能回覆」；管理者也不例外）：同一個單位＋同一個名字才算發出者 */
+function appCreatorName_(row) { return String(row.creator || '').replace(/（.*$/, '').trim(); }
+function appCanEdit_(w, row, name) { var c = appCreatorName_(row); return !!c && String(row.creator_store || '') === w.key && c === String(name || '').trim(); }
 function appText2Html_(t) {
   return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\n/g, '<br>');
 }
@@ -1378,7 +1414,7 @@ function appWorkSave_(p) {
   if (id) {
     row = t.rows.filter(function (r) { return r.work_id === id && r.deleted !== 'Y'; })[0];
     if (!row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
-    if (!appCanEdit_(w, row)) throw fail_('這件不是你們發的，只能留言回覆', 'deny');
+    if (!appCanEdit_(w, row, name)) throw fail_('只有發這件工作的人（' + appCreatorName_(row) + '）能修改，其他人只能留言回覆', 'deny');
     if (x.base_updated && String(x.base_updated) !== String(row.updated_at)) throw fail_('這件工作剛被別人改過，請重新整理再改', 'conflict');
   }
   var item = cleanTxt_(x.item, 200).replace(/\s+/g, ' ').trim(); if (!item) throw fail_('工作項目必填', 'invalid');
@@ -1440,7 +1476,7 @@ function appWorkDel_(p) {
   appWorkCols_();
   var id = str_(p.work_id), t = load_('fact_work'), row = t.rows.filter(function (r) { return r.work_id === id && r.deleted !== 'Y'; })[0];
   if (!row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
-  if (!appCanEdit_(w, row)) throw fail_('這件不是你們發的，不能刪', 'deny');
+  if (!appCanEdit_(w, row, name)) throw fail_('只有發這件工作的人（' + appCreatorName_(row) + '）能刪除', 'deny');
   putCols_(t, row._row, { deleted: 'Y', deleted_at: now_(), updated_by: by }, function (h) { return h === 'deleted' || h === 'deleted_at' || h === 'updated_by'; });
   try { CacheService.getScriptCache().remove('stat'); } catch (ce) { }
   return { id: id, data: { work_id: id }, msg: '手機刪工作（標記）：' + row.item + '｜' + by };
@@ -1451,7 +1487,7 @@ function appWorkUpload_(p) {
   appWorkCols_();
   var id = str_(p.work_id), t = load_('fact_work'), row = t.rows.filter(function (r) { return r.work_id === id && r.deleted !== 'Y'; })[0];
   if (!row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
-  if (!appCanEdit_(w, row)) throw fail_('這件不是你們發的，請用留言附檔案', 'deny');
+  if (!appCanEdit_(w, row, name)) throw fail_('只有發這件工作的人能加附件，請用留言附檔案', 'deny');
   var att = appParseJson_(row.att, { files: [] }); att.files = att.files || [];
   if (att.files.length >= APP_ATT_MAX) throw fail_('每件工作最多 ' + APP_ATT_MAX + ' 個附件', 'invalid');
   var fname = cleanTxt_(p.fname, 150).replace(/[\\\/:*?"<>|]/g, '_').trim() || 'file', m = fname.match(/\.([A-Za-z0-9]{1,5})$/), ext = m ? m[1].toLowerCase() : '';
@@ -1472,7 +1508,7 @@ function appWorkAttDel_(p) {
   appWorkCols_();
   var id = str_(p.work_id), aid = str_(p.aid), t = load_('fact_work'), row = t.rows.filter(function (r) { return r.work_id === id && r.deleted !== 'Y'; })[0];
   if (!row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
-  if (!appCanEdit_(w, row)) throw fail_('這件不是你們發的，不能刪附件', 'deny');
+  if (!appCanEdit_(w, row, name)) throw fail_('只有發這件工作的人能刪附件', 'deny');
   var att = appParseJson_(row.att, { files: [] }), x = (att.files || []).filter(function (a) { return a.aid === aid; })[0];
   if (!x) throw fail_('找不到附件', 'notfound');
   try { var f = DriveApp.getFileById(x.id); if (inRoot_(f)) f.moveTo(sub_('_已刪除')); } catch (e) { }
@@ -1630,6 +1666,14 @@ TABS.dim_app_email = ['name', 'email', 'emp_no', 'unit', 'active', 'updated_at',
 var MAIL_FROM_NAME = '自己做 工作清單';
 /* 門市的「店長」＝班表職稱含「店長／資深」（資深體驗管理師）；沒有就找該店的魔導師；再沒有就寄給該區主管（照 104「全體店長」群組 2026-11-04：8 簡萱綺、9／10 鄭至媛、12 張于歡） */
 var MAIL_STORE_FALLBACK = { 8: '簡萱綺', 9: '鄭至媛', 10: '鄭至媛', 12: '張于歡' };
+/* v16：App 回覆送出成功後另外呼叫（不卡住回覆）；同一則只推一次 */
+ACTIONS.discussPush = function (p) {
+  var k = 'dpush:' + str_(p.disc_id), c = CacheService.getScriptCache(), j = c.get(k);
+  if (!j) return { id: '', data: { sent: 0 } };
+  c.remove(k); var o = JSON.parse(j);
+  return { id: o.id, data: { sent: pushReply_(o.id, o.author, o.role) } };
+};
+OPEN.discussPush = 1;
 ACTIONS.appMailTest = appMailTest_; OPEN.appMailTest = 1; WRITES.appMailTest = 1;
 
 /* 寄件帳號自己的信箱（收件人放密件副本，彼此看不到）。用 Drive 擁有者取得、存指令碼屬性，不用多要 userinfo.email 權限 */

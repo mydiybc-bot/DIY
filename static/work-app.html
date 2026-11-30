@@ -105,6 +105,7 @@ header.top .me{font-size:13px;opacity:.92;text-align:right;line-height:1.25}
 .disc .h{font-size:13px;color:var(--muted)}
 .disc .h b{color:var(--text)}
 .disc .x{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin-top:2px}
+.disc.pend{opacity:.75;border-left-style:dashed}.disc.fail{border-left-color:var(--red);opacity:1}.disc .st{font-size:12px;color:var(--muted);margin-top:3px}.disc.fail .st{color:var(--red)}.disc .st a{margin-left:10px;color:var(--main);font-weight:700}
 .att{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .att a{font-size:13px;color:var(--main);text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:4px 8px;background:var(--card);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 textarea,input[type=text],input[type=password],input[type=date],input[type=search],select{width:100%;border:1px solid var(--border);background:var(--card);border-radius:12px;padding:11px 12px}
@@ -365,8 +366,9 @@ function load(force){
   else $('listMsg').textContent='更新中…';
   $('listMsg').classList.remove('err');
   return call(authBody({ action:'appWork' }), 40000).then(function(d){   /* v14：帶身分，後端只回看得到的工作 */
-    S.rows = fixRows(d.rows); S.loadedAt = Date.now(); S.days = d.days;
-    try { lsSet(K_CACHE, JSON.stringify({ at:Date.now(), rows:S.rows })); } catch(_){}
+    var oldP = {}; (S.rows||[]).forEach(function(x){ if (x.pend && x.pend.length) oldP[x.work_id] = x.pend; });   /* 傳送中的回覆不要被重新整理洗掉 */
+    S.rows = fixRows(d.rows); S.rows.forEach(function(x){ if (oldP[x.work_id]) x.pend = oldP[x.work_id]; }); S.loadedAt = Date.now(); S.days = d.days;
+    try { lsSet(K_CACHE, JSON.stringify({ at:Date.now(), rows:S.rows }, function(k,v){ return k==='pend'?undefined:v; })); } catch(_){}
     $('listMsg').textContent = '';
     renderList();
     if (S.open) { var w = byId(S.open); if (w) renderDetail(w); }
@@ -425,7 +427,9 @@ function isMine(w){
   return false;
 }
 function isSent(w){ var a=S.auth; if (!a) return false; return String(w.creator_store||'')===String(a.as); }
-function canEdit(w){ var a=S.auth; return !!a && (a.hq || String(w.creator_store||'')===String(a.as)); }
+/* 2026-11-30 經營者：只有發出者本人能改／標完成／刪（同單位＋同名字；管理者也不例外），其他人只能回覆 */
+function creatorName(w){ return String(w.creator||'').replace(/（.*$/,'').trim(); }
+function canEdit(w){ var a=S.auth, c=creatorName(w); return !!a && !!c && String(w.creator_store||'')===String(a.as) && c===String(a.name||'').trim(); }
 /* ===== 待處理數字（經營者 2026-11-26：「被指定處理的人員，如何知道有工作清單需要處理，我希望 APP 上面出現數字」）=====
    待處理＝交辦給我（或我的店）＋還沒完成、沒暫停＋交辦後我還沒回覆（店的工作＝這家店任何人回過就算）。
    顯示在：功能列「工作清單」、分頁「交辦給我」、清單卡片「待你回覆」、網頁標題，以及桌面圖示（支援的手機／電腦）。 */
@@ -600,8 +604,13 @@ function renderDetail(w){
       return '<div class="disc'+(me?' mine':'')+'"><div class="h"><b>'+esc(d.author)+'</b>'+(d.role?'・'+esc(d.role):'')+'・'+esc(String(d.ts||'').slice(0,16))+'</div>'+
         (d.text?'<div class="x">'+esc(d.text)+'</div>':'')+
         (d.att&&d.att.length?'<div class="att">'+d.att.map(function(a){ return '<a href="'+esc(a.url)+'" target="_blank" rel="noopener">📎 '+esc(a.name)+'</a>'; }).join('')+'</div>':'')+'</div>';
-    }).join('') : '<div class="msg">還沒有留言</div>')+'</div>'+
+    }).join('') : ((w.pend&&w.pend.length)?'':'<div class="msg">還沒有留言</div>'))+(w.pend||[]).map(function(q){
+      return '<div class="disc mine pend'+(q.fail?' fail':'')+'"><div class="h"><b>'+esc(q.author)+'</b>'+(q.role?'・'+esc(q.role):'')+'・剛剛</div>'+
+        (q.text?'<div class="x">'+esc(q.text)+'</div>':'')+(q.files.length?'<div class="att">'+q.files.map(function(f){ return '<a>📎 '+esc(f.name)+'</a>'; }).join('')+'</div>':'')+
+        '<div class="st">'+(q.fail?'❌ 沒送出：'+esc(q.fail)+'<a href="#" data-retry="'+q.lid+'">重送</a><a href="#" data-drop="'+q.lid+'">不送了</a>':(q.files.length?'⏳ 上傳檔案中…請先不要關掉 App':'⏳ 傳送中…'))+'</div></div>';
+    }).join('')+'</div>'+
     '<div class="card">'+
+      (canEdit(w)?'':'<button class="btn" id="rQuick" style="width:100%;margin-bottom:8px">✓ 收到已完成</button><div class="msg" style="margin:0 0 6px;text-align:center">不用打字，按一下就回覆；要補充再寫下面</div>')+
       '<textarea id="rText" maxlength="3000" placeholder="'+(ds.some(function(x){ return S.auth && nameMatch(x.author, S.auth.name); })?'要補充進度或再傳檔案，可以繼續回覆（次數不限）':'回覆、回報進度或提問')+'"></textarea>'+
       '<div class="btns" style="margin-bottom:0"><label class="btn sec2" style="text-align:center">📷 照片／檔案<input type="file" id="rFile" multiple accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.m4a,.mp3" style="display:none"></label>'+
       '<button class="btn" id="rSend">送出回覆</button></div>'+
@@ -617,6 +626,9 @@ function renderDetail(w){
 $('dBody').addEventListener('change', function(e){ if (e.target.id==='rFile') { addFiles(e.target.files); e.target.value=''; } });
 $('dBody').addEventListener('click', function(e){
   if (e.target.id==='rSend') return sendReply();
+  if (e.target.id==='rQuick') return sendReply('收到已完成');
+  var rt = e.target.closest('[data-retry]'); if (rt) { e.preventDefault(); return retryReply(rt.getAttribute('data-retry')); }
+  var dp = e.target.closest('[data-drop]'); if (dp) { e.preventDefault(); return dropReply(dp.getAttribute('data-drop')); }
   var rm = e.target.closest('[data-rm]'); if (rm) { S.files.splice(Number(rm.getAttribute('data-rm')),1); showFiles(); return; }
   var b = e.target.closest('[data-act]'); if (!b) return;
   var w = byId(S.open); if (!w) return;
@@ -681,21 +693,40 @@ function addFiles(list){
   });
 }
 function b64(file){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(String(r.result).split(',')[1]||''); }; r.onerror = rej; r.readAsDataURL(file); }); }
-var sending = false;
-function sendReply(){
-  if (sending) return;
-  var w = byId(S.open), text = $('rText').value.trim();
+/* 回覆（2026-11-30 經營者：「按了送出回覆大概要等三十秒，改成五秒以內」）：
+   按下去馬上出現在留言區（⏳ 傳送中），輸入框清空、可以繼續寫；背景依序送出（同一人多則照順序）。
+   成功 → 換成伺服器版本，再另外通知對方（discussPush，不卡回覆）；失敗 → 標 ❌、可重送（同一個 rq，不會重複）。 */
+var sendQ = Promise.resolve(), lidN = 0;
+function pendAll(){ var n=0; (S.rows||[]).forEach(function(w){ n += (w.pend||[]).filter(function(q){ return !q.fail; }).length; }); return n; }
+window.addEventListener('beforeunload', function(e){ if (pendAll()) { e.preventDefault(); e.returnValue=''; } });
+function sendReply(quick){
+  var w = byId(S.open), text = quick || $('rText').value.trim();
   if (!w) return;
-  if (!text && !S.files.length) { $('rMsg').textContent='請輸入回覆或附上照片／檔案'; return; }
-  var total = S.files.reduce(function(s,f){ return s+f.size; }, 0);
+  if (!quick && !text && !S.files.length) { $('rMsg').textContent='請輸入回覆或附上照片／檔案'; return; }
+  var total = quick ? 0 : S.files.reduce(function(s,f){ return s+f.size; }, 0);
   if (total > MAX_TOTAL) { $('rMsg').textContent='檔案合計超過 20MB，請分兩則送'; return; }
-  sending = true; $('rSend').disabled = true; $('rSend').textContent = '送出中…'; $('rMsg').textContent='';
-  Promise.all(S.files.map(function(f){ return b64(f).then(function(d){ return { name:f.name, mime:f.type||'application/octet-stream', b64:d }; }); }))
-  .then(function(files){ return call({ action:'discussAdd', work_id:w.work_id, author:S.auth.name, role:S.auth.label, text:text, files:files, rq:rq() }, 90000); })
-  .then(function(d){ w.discuss = d.discuss || w.discuss; S.files=[]; $('rText').value=''; renderDetail(w); renderList(); toast('已送出'); S.loadedAt=0; })
-  .catch(function(e){ $('rMsg').textContent = '送出失敗：'+e.message; })
-  .finally(function(){ sending=false; var b=$('rSend'); if (b) { b.disabled=false; b.textContent='送出回覆'; } });
+  var q = { lid:'L'+(++lidN), wid:w.work_id, author:S.auth.name, role:S.auth.label, text:text, files:quick?[]:S.files.slice(), rq:rq(), fail:'' };
+  w.pend = (w.pend||[]).concat([q]);
+  if (!quick) { S.files=[]; $('rText').value=''; } $('rMsg').textContent='';
+  renderDetail(w);
+  var b = document.querySelector('#dDisc .disc.pend:last-child'); if (b && b.scrollIntoView) b.scrollIntoView({ block:'nearest' });
+  queueReply(q);
 }
+function queueReply(q){ sendQ = sendQ.then(function(){ return doSend(q); }, function(){ return doSend(q); }); }
+function doSend(q){
+  var w = byId(q.wid);
+  return Promise.all(q.files.map(function(f){ return b64(f).then(function(d){ return { name:f.name, mime:f.type||'application/octet-stream', b64:d }; }); }))
+  .then(function(files){ return call({ action:'discussAdd', work_id:q.wid, author:q.author, role:q.role, text:q.text, files:files, rq:q.rq, pushLater:1 }, 120000); })
+  .then(function(d){
+    w = byId(q.wid) || w; if (w) { w.discuss = d.discuss || w.discuss; w.pend = (w.pend||[]).filter(function(x){ return x.lid!==q.lid; }); }
+    if (S.open===q.wid && w) renderDetail(w); renderList(); S.loadedAt=0;
+    try { fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'discussPush', disc_id:d.disc_id }), keepalive:true }).catch(function(){}); } catch(_){}
+  })
+  .catch(function(e){ q.fail = e.message || '失敗'; if (S.open===q.wid && w) renderDetail(w); toast('回覆沒送出，可以按「重送」', 3500); });
+}
+function retryReply(lid){ var w = byId(S.open); if (!w) return; var q = (w.pend||[]).filter(function(x){ return x.lid===lid; })[0]; if (!q) return; q.fail=''; renderDetail(w); queueReply(q); }
+function dropReply(lid){ var w = byId(S.open); if (!w) return; var q = (w.pend||[]).filter(function(x){ return x.lid===lid; })[0]; if (!q) return;
+  if (!$('rText').value.trim()) $('rText').value = q.text; S.files = S.files.concat(q.files); w.pend = w.pend.filter(function(x){ return x.lid!==lid; }); renderDetail(w); }
 function authBody(o){ o.as = S.auth.as; o.pw = S.auth.pw; o.name = S.auth.name; o.rq = rq(); return o; }
 function quickSave(w, prog){
   if (prog==='已完成' && !confirm('把「'+w.item+'」標成已完成？')) return;
