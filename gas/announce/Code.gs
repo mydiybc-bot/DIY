@@ -30,7 +30,8 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v12.1';   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
+var VERSION = 'announce-api-v13';   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
+// v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
 // v11.2：   // 2026-11-26 晚 v11：交辦對象（全體店長／店／群組／人）、工作附件、人員名單（104 班表）、群組與人員維護、轉交紀錄、出貨中心登入
 // v10 說明：   // 2026-11-26 v10：手機版工作清單 App（appAuth／appWork／appWorkSave／appWorkDel；店長與體驗中心都能發工作；fact_work 第 21 欄 creator_store）
 // 以下為 v9 說明：
@@ -1387,6 +1388,9 @@ function appWorkSave_(p) {
   if (tg && !row) pushNewWork_(id, item, tg, by, w.key, name, due, false);
   else if (tg && diff) { var oldTg = appTargets_(appParseJson_(row.targets, null) || { people: owners_(row.owner) }), addTg = { all: tg.all && !oldTg.all ? 1 : 0, stores: tg.stores.filter(function (x) { return oldTg.stores.indexOf(x) < 0; }), groups: tg.groups.filter(function (x) { return oldTg.groups.indexOf(x) < 0; }), people: tg.people.filter(function (x) { return oldTg.people.indexOf(x) < 0; }) };
     if (addTg.all || addTg.stores.length || addTg.groups.length || addTg.people.length) pushNewWork_(id, item, addTg, by, w.key, name, due || row.due_date, true); }
+  /* v13 Email：跟推播同一批人（新工作＝全部交辦對象；轉交／加人＝只寄新加的） */
+  if (tg && !row) mailNewWork_(id, item, tg, by, name, due, imp, o.content_text, false);
+  else if (tg && diff && (addTg.all || addTg.stores.length || addTg.groups.length || addTg.people.length)) mailNewWork_(id, item, addTg, by, name, due || row.due_date, imp || row.importance, row.content_text, true);
   return { id: id, data: { work_id: id, updated_at: o.updated_at }, msg: (row ? '手機改工作：' : '手機發工作：') + item + '｜' + by + (diff ? '｜交辦對象 +' + diff.add.join('、') + ' -' + diff.del.join('、') : '') };
 }
 function owners_(s) { return String(s || '').split(/[、,，;；\/\s]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
@@ -1452,8 +1456,8 @@ ACTIONS.appPushSub = appPushSub_; ACTIONS.appPushUnsub = appPushUnsub_; ACTIONS.
 function appPushDue_(p) {
   var tk = PropertiesService.getScriptProperties().getProperty('PUSH_TOKEN');
   if (!tk || String(p.token || '') !== tk) { Utilities.sleep(600); throw fail_('通行碼不對', 'auth'); }
-  var n = pushDueDaily();
-  return { id: 'due', data: { sent: n }, msg: '到期提醒送 ' + n + ' 則' };
+  var n = pushDueDaily(), m = mailDueDaily_();
+  return { id: 'due', data: { sent: n, mailed: m }, msg: '到期提醒送 ' + n + ' 則、信 ' + m + ' 封' };
 }
 
 function appPushSub_(p) {
@@ -1571,3 +1575,128 @@ function appPushTest_(p) {
   if (!n) throw fail_('測試通知沒送出（這支手機的訂閱可能還沒存好，請再按一次）', 'push');
   return { id: '', data: { sent: n }, msg: '測試推播：' + name };
 }
+
+/* ---------------------------------------------------------------------
+ * v13（2026-11-30，經營者：「在這一個 APP 中，也可以用 email 通知他們嗎？」→「要，照建議做」）Email 通知：
+ *   何時寄：①新工作→交辦對象（不含發的人）②轉交／加人→只寄新加的 ③每天 09:30（跟到期推播同一次呼叫 appPushDue）→ 今天／明天到期、還沒回覆的人，一人一封整理信。
+ *   留言不寄信（只推播），免得信箱被灌爆。
+ *   收件人：dim_app_email（name 姓名、email、emp_no 104 員工編號、unit、active N＝不寄）。名字要一字不差才寄。
+ *     全體店長／指定門市＝該店班表職稱含「店長／資深」的人，沒有就該店魔導師，再沒有就該區主管（MAIL_STORE_FALLBACK）；群組＝成員；人員＝本人。
+ *   寄件：MailApp，用部署者帳號（mydiybc@gmail.com），寄件人名稱「自己做 工作清單」；一封信用密件副本寄全部收件人（Gmail 一天約 100 位收件人上限）。
+ *   寄信失敗不影響存檔（只記 log）；對不到 Email 的人記在 log（「Email 沒有：…」）。
+ * --------------------------------------------------------------------- */
+TABS.dim_app_email = ['name', 'email', 'emp_no', 'unit', 'active', 'updated_at', 'updated_by'];
+var MAIL_FROM_NAME = '自己做 工作清單';
+/* 門市的「店長」＝班表職稱含「店長／資深」（資深體驗管理師）；沒有就找該店的魔導師；再沒有就寄給該區主管（照 104「全體店長」群組 2026-11-04：8 簡萱綺、9／10 鄭至媛、12 張于歡） */
+var MAIL_STORE_FALLBACK = { 8: '簡萱綺', 9: '鄭至媛', 10: '鄭至媛', 12: '張于歡' };
+ACTIONS.appMailTest = appMailTest_; OPEN.appMailTest = 1; WRITES.appMailTest = 1;
+
+/* 寄件帳號自己的信箱（收件人放密件副本，彼此看不到）。用 Drive 擁有者取得、存指令碼屬性，不用多要 userinfo.email 權限 */
+function mailSelf_() {
+  var pr = PropertiesService.getScriptProperties(), m = pr.getProperty('MAIL_SELF');
+  if (!m) { m = DriveApp.getFolderById(ROOT_FOLDER_ID).getOwner().getEmail(); pr.setProperty('MAIL_SELF', m); }
+  return m;
+}
+function mailEsc_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function mailBook_() {
+  var m = {};
+  appSheet_('dim_app_email').rows.forEach(function (x) {
+    var n = String(x.name || '').trim(), e = String(x.email || '').trim();
+    if (n && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && x.active !== 'N') m[n] = e;
+  });
+  return m;
+}
+/* 交辦對象 → 收件人名單 [{name, as}]（as＝店號或 ''，算待處理用） */
+function mailPeopleOf_(tg, G) {
+  var out = [], seen = {}, R = appRoster_();
+  function add(n, as) { n = String(n || '').trim(); if (!n || seen[n]) return; seen[n] = 1; out.push({ name: n, as: as || '' }); }
+  var st = tg.all ? (R.open || []) : (tg.stores || []);
+  st.forEach(function (s) {
+    var L = R.stores[s] || [], m = L.filter(function (x) { return /店長|資深/.test(x.role || ''); });
+    if (!m.length) m = L.filter(function (x) { return /魔導/.test(x.role || ''); });
+    if (!m.length && MAIL_STORE_FALLBACK[s]) m = [{ name: MAIL_STORE_FALLBACK[s] }];
+    m.forEach(function (x) { add(x.name, s); });
+  });
+  (tg.groups || []).forEach(function (g) { (G[g] || []).forEach(function (n) { add(n, ''); }); });
+  (tg.people || []).forEach(function (n) { add(n, ''); });
+  return out;
+}
+function mailSend_(to, subject, html, wid) {
+  try {
+    if (!to.length) return 0;
+    if (MailApp.getRemainingDailyQuota() < to.length) { log_('Email', 'mail', wid || '', false, '今天寄信額度不夠（剩 ' + MailApp.getRemainingDailyQuota() + '，要 ' + to.length + '）'); return 0; }
+    MailApp.sendEmail({ to: mailSelf_(), bcc: to.join(','), subject: subject, htmlBody: html, name: MAIL_FROM_NAME });
+    return to.length;
+  } catch (e) { log_('Email', 'mail', wid || '', false, errMsg_(e)); return 0; }
+}
+function mailWrap_(title, inner, link, btn) {
+  return '<div style="font-family:-apple-system,\'PingFang TC\',\'Microsoft JhengHei\',sans-serif;max-width:560px;margin:0 auto;color:#222;font-size:15px;line-height:1.6">' +
+    '<div style="background:#1f8a8a;color:#fff;padding:14px 18px;border-radius:10px 10px 0 0;font-size:17px;font-weight:bold">' + mailEsc_(title) + '</div>' +
+    '<div style="border:1px solid #ddd;border-top:0;padding:16px 18px;border-radius:0 0 10px 10px">' + inner +
+    '<p style="text-align:center;margin:22px 0 8px"><a href="' + mailEsc_(link) + '" style="background:#1f8a8a;color:#fff;text-decoration:none;padding:12px 26px;border-radius:8px;font-weight:bold;display:inline-block">' + mailEsc_(btn) + '</a></p>' +
+    '<p style="color:#888;font-size:12px;margin:14px 0 0">這封信由「自己做」工作清單 App 自動寄出，請不要直接回信；回覆請點上面的按鈕，在 App 裡留言。</p></div></div>';
+}
+/* ① 新工作／② 轉交加人 */
+function mailNewWork_(wid, item, tgAdd, by, byName, due, imp, text, isTransfer) {
+  try {
+    var G = appGroups_(), book = mailBook_(), miss = [], to = [];
+    mailPeopleOf_(tgAdd, G).forEach(function (x) {
+      if (appNameMatch_(x.name, byName) && x.name === String(byName || '').trim()) return;   /* 發的人自己不寄 */
+      if (book[x.name]) { if (to.indexOf(book[x.name]) < 0) to.push(book[x.name]); } else miss.push(x.name);
+    });
+    var link = APP_URL + '#w=' + encodeURIComponent(wid), body = String(text || '').trim();
+    if (body.length > 600) body = body.slice(0, 600) + '…';
+    var row = function (k, v) { return v ? '<tr><td style="color:#666;padding:4px 12px 4px 0;white-space:nowrap;vertical-align:top">' + k + '</td><td style="padding:4px 0">' + mailEsc_(v) + '</td></tr>' : ''; };
+    var inner = '<p style="margin:0 0 10px">' + (isTransfer ? '有一件工作轉給你處理：' : '你有一件新的交辦工作：') + '</p>' +
+      '<table style="border-collapse:collapse;font-size:15px">' + row('工作項目', item) + row('完成期限', due) + row('重要性', imp) + row('交辦人', by) + '</table>' +
+      (body ? '<div style="background:#f6f6f6;border-radius:8px;padding:10px 12px;margin-top:12px;white-space:pre-wrap">' + mailEsc_(body) + '</div>' : '');
+    var n = mailSend_(to, (isTransfer ? '【工作轉交】' : '【新工作】') + item + (due ? '（期限 ' + due + '）' : ''), mailWrap_((isTransfer ? '📋 工作轉給你：' : '📋 新工作：') + item, inner, link, '打開工作、回覆'), wid);
+    log_('Email', 'mail', wid, true, (isTransfer ? '轉交' : '新工作') + '｜寄 ' + n + ' 位' + (miss.length ? '｜Email 沒有：' + miss.join('、') : ''));
+    return n;
+  } catch (e) { log_('Email', 'mailNewWork', wid, false, errMsg_(e)); return 0; }
+}
+/* ③ 每天 09:30：今天／明天到期、還沒回覆 → 一人一封（同一天只寄一次） */
+function mailDueDaily_() {
+  try {
+    var pr = PropertiesService.getScriptProperties(), tdy = today_();
+    if (pr.getProperty('MAIL_DUE_DAY') === tdy) return 0;
+    var d = new Date(); d.setDate(d.getDate() + 1); var tmr = Utilities.formatDate(d, TZ, 'yyyy-MM-dd');
+    listCacheClear_();
+    var rows = appWork_({}, '系統').data.rows, G = appGroups_(), book = mailBook_(), R = appRoster_();
+    /* 可能的收件人：所有交辦對象展開後的人（店長帶店號，回覆以店算） */
+    var cand = {}, sent = 0, n = 0;
+    rows.forEach(function (w) {
+      if (!w.due_date || w.due_date > tmr || w.progress === '已完成' || w.progress === '暫停') return;
+      mailPeopleOf_(appTgOf_(w, G), G).forEach(function (x) { if (!cand[x.name] || x.as) cand[x.name] = x; });
+    });
+    Object.keys(cand).forEach(function (nm) {
+      var who = cand[nm], em = book[nm]; if (!em) return;
+      var list = appPendingFor_(rows, G, { as: who.as, name: nm }).filter(function (w) { return w.due_date && w.due_date <= tmr; });
+      if (!list.length) return;
+      list.sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; });
+      var li = list.map(function (w) { return '<li style="margin:6px 0"><a href="' + mailEsc_(APP_URL + '#w=' + encodeURIComponent(w.work_id)) + '" style="color:#1f8a8a;font-weight:bold">' + mailEsc_(w.item) + '</a><br><span style="color:#666;font-size:13px">期限 ' + mailEsc_(w.due_date) + (w.due_date < tdy ? '（已過期）' : (w.due_date === tdy ? '（今天）' : '（明天）')) + (w.importance ? '｜' + mailEsc_(w.importance) : '') + '</span></li>'; }).join('');
+      var inner = '<p style="margin:0 0 6px">' + mailEsc_(nm) + ' 你好，下面 ' + list.length + ' 件工作今天或明天到期，你還沒回覆：</p><ul style="padding-left:20px;margin:0">' + li + '</ul>';
+      n++;
+      sent += mailSend_([em], '【到期提醒】' + list.length + ' 件工作今天或明天到期', mailWrap_('⏰ 有工作快到期', inner, APP_URL, '打開工作清單'), 'due');
+    });
+    pr.setProperty('MAIL_DUE_DAY', tdy);
+    log_('Email', 'mailDue', 'due', true, '到期提醒寄 ' + sent + '／' + n + ' 位');
+    return sent;
+  } catch (e) { log_('Email', 'mailDue', 'due', false, errMsg_(e)); return 0; }
+}
+/* 測試：體驗中心登入後，寄一封測試信給自己（名字要在 dim_app_email）或帶 to_name 指定人；dry＝只算收件人、不寄 */
+function appMailTest_(p) {
+  var w = appWho_(p); if (!w.hq) throw fail_('只有體驗中心可以測試寄信', 'deny');
+  var book = mailBook_();
+  if (p.dry) {
+    var G = appGroups_(), tg = appTargets_(p.targets || { all: 1 }), ppl = mailPeopleOf_(tg, G);
+    return { id: 'mail', data: { people: ppl.map(function (x) { return { name: x.name, as: x.as, email: book[x.name] ? 'Y' : '' }; }), quota: MailApp.getRemainingDailyQuota() }, msg: '寄信試算' };
+  }
+  var nm = String(p.to_name || appName_(p)).trim(), em = book[nm];
+  if (!em) throw fail_('「' + nm + '」沒有 Email（dim_app_email）', 'invalid');
+  var n = mailSend_([em], '【測試】自己做 工作清單 Email 通知', mailWrap_('🔔 Email 通知測試', '<p>' + mailEsc_(nm) + ' 你好，之後有交辦給你的工作，會寄到這個信箱。</p>', APP_URL, '打開工作清單'), 'test');
+  if (!n) throw fail_('測試信沒寄出（看 log）', 'mail');
+  return { id: 'mail', data: { sent: n }, msg: '測試寄信：' + nm };
+}
+/* 編輯器手動執行一次：觸發 Google「允許寄信」授權（v13 新增寄信權限） */
+function mailAuthOnce() { return MailApp.getRemainingDailyQuota() + '｜' + mailSelf_(); }
