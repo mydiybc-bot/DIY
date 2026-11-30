@@ -30,7 +30,8 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v14';   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
+var VERSION = 'announce-api-v15';   // 2026-11-30 v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+// v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
 // v11.2：   // 2026-11-26 晚 v11：交辦對象（全體店長／店／群組／人）、工作附件、人員名單（104 班表）、群組與人員維護、轉交紀錄、出貨中心登入
@@ -120,9 +121,9 @@ function doGet(e) {
 }
 function pingData_() { return { version: VERSION, now: now_(), ready: !!PropertiesService.getScriptProperties().getProperty('DB_ID') }; }
 var ACTIONS = { whoami: whoami_, list: list_, get: get_, save: save_, del: del_, upload: upload_, uploadImg: uploadImg_, attDel: attDel_,
-  workList: workList_, workSave: workSave_, workDel: workDel_, options: options_, optSave: optSave_, importBatch: importBatch_, bundle: bundle_, active: active_,
+  workList: function (p, who) { var acc = workAccess_(p); if (!acc) throw fail_('工作清單要輸入管理者密碼（一般同仁請用「自己做」App）', 'locked'); return { data: workListFor_(p, who, acc) }; }, workSave: workSave_, workDel: workDel_, options: options_, optSave: optSave_, importBatch: importBatch_, bundle: bundle_, active: active_,
   discussAdd: discussAdd_ };   /* v5.1：沒有刪留言的動作（經營者：管理者也不能刪） */
-var OPEN = { list: 1, get: 1, options: 1, active: 1, workList: 1, discussAdd: 1 };   /* v5：工作留言免密碼（要填名字）；v4（2026-10-06 晚）：工作清單也免密碼；v3：公告免密碼。其他寫入照舊要管理者密碼 */
+var OPEN = { list: 1, get: 1, options: 1, active: 1, workList: 1, discussAdd: 1, bundle: 1 };   /* v15：bundle／workList 自己驗管理者或店身分 */   /* v5：工作留言免密碼（要填名字）；v4（2026-10-06 晚）：工作清單也免密碼；v3：公告免密碼。其他寫入照舊要管理者密碼 */
 var WRITES = { save: 1, del: 1, upload: 1, uploadImg: 1, attDel: 1, workSave: 1, workDel: 1, optSave: 1, importBatch: 1, discussAdd: 1 };
 var PUB_ONLY = { save: 1, del: 1, upload: 1, uploadImg: 1, attDel: 1, workSave: 1, workDel: 1, optSave: 1, importBatch: 1 };   /* v5 起與 WRITES 分開：discussAdd 是寫入（要鎖、要記 log）但免密碼 */
 var RQ_SEC = 21600;
@@ -182,7 +183,8 @@ function whoami_(p, who) { return { data: { who: who } }; }
 /* v2：開頁一次拿齊（驗密碼＋公告清單＋工作清單＋選單），三份各自的欄位與原本 list／workList／options 相同 */
 function bundle_(p, who) {
   /* v4（2026-10-06 晚）：不帶密碼也回三份（工作清單免密碼）；v3 時沒帶密碼只回公告與選單 */
-  return { data: { list: list_(p, who).data, work: workList_(p, who).data, options: options_(p, who).data } };
+  var acc = workAccess_(p);   /* v15：工作清單依身分；沒身分不回 */
+  return { data: { list: list_(p, who).data, work: acc ? workListFor_(p, who, acc) : null, workAll: !!(acc && acc.all), options: options_(p, who).data } };
 }
 /* v3（2026-10-06）：今天在有效期內的公告（免密碼；決策中心店長頁用）。置頂優先，再依開始日新到舊；附檔清單一起回（只讀有附檔時才讀附檔表） */
 function active_(p, who) {
@@ -1203,13 +1205,32 @@ function appWorkMine_(p) {
   var w = appWho_(p), name = appName_(p), res = appWork_(p, '系統');
   res.data.admin = !!w.admin;
   if (w.admin) return res;
-  var G = appGroups_(), st = Number(w.key) || 0, who = { as: st ? w.key : '', name: name };
-  res.data.rows = res.data.rows.filter(function (r) {
-    var cs = String(r.creator_store || ''), cName = String(r.creator || '').replace(/（.*$/, '').trim();
-    if (cs === w.key && (st || appNameMatch_(cName, name))) return true;   /* 我（們店）發的 */
-    return appHit_(appTgOf_(r, G), G, who);                                 /* 交辦給我（們店） */
-  });
+  res.data.rows = appFilterRows_(res.data.rows, w, name);
   return res;
+}
+function appFilterRows_(rows, w, name) {
+  var G = appGroups_(), st = Number(w.key) || 0, who = { as: st ? w.key : '', name: name || '' };
+  return rows.filter(function (r) {
+    var cs = String(r.creator_store || ''), cName = String(r.creator || '').replace(/（.*$/, '').trim();
+    if (cs === w.key && (st || (name && appNameMatch_(cName, name)))) return true;   /* 我（們店）發的 */
+    return appHit_(appTgOf_(r, G), G, who);                                            /* 交辦給我（們店） */
+  });
+}
+/* v15（2026-11-30，經營者：電腦版也「要，一起鎖」）電腦版 dashboard-announce 讀工作清單：
+ *   password＝管理者密碼（dim_auth work_admin）→ 全部；帶錯 → 回 auth 錯（前端清掉重讀）。
+ *   wAs＋wPw＝決策中心「店」身分（store_N 密碼）→ 這家店發的＋交辦給這家店／全體店長的。
+ *   都沒有 → 不回工作（work:null），公告照常。不拿其他密碼去試 work_admin（避免錯誤次數把管理者鎖住）。 */
+function workAccess_(p) {
+  var pw = String(p.password || '').trim();
+  if (pw) { auth_(pw, DASH_WADMIN); return { all: true }; }
+  var as = String(p.wAs || '').trim();
+  if (as && /^\d{1,2}$/.test(as) && p.wPw) { try { return { w: appWho_({ as: as, pw: p.wPw }) }; } catch (e) { return null; } }   /* 店密碼失效：公告照回，工作不回 */
+  return null;
+}
+function workListFor_(p, who, acc) {
+  var d = workList_(p, who).data;
+  if (acc.all) return d;
+  return { rows: appFilterRows_(d.rows, acc.w, '') };
 }
 function appWork_(p, who) {
   var all = workList_(p, who).data.rows, d = new Date(); d.setDate(d.getDate() - APP_DAYS);

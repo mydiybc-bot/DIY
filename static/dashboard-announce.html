@@ -57,6 +57,7 @@ window.__ime=(function(){
   if (!q.get('embed')) return;
   var o = null; try { o = JSON.parse(localStorage.getItem('dc_auth_v1') || 'null'); } catch(_){}
   window.__DC_HQ = (o && o.pw && o.exp > Date.now() && o.role === 'hq') ? o.pw : '';
+  window.__DC_ST = (o && o.pw && o.exp > Date.now() && o.role !== 'hq' && Number(o.sid) > 0) ? { sid: String(o.sid), pw: o.pw } : null;   /* 2026-11-30 v15：店身分讀這家店相關的工作 */
   document.documentElement.className += ' emb' + (window.__DC_HQ ? ' emb-hq' : ' emb-st');
   document.addEventListener('click', function(e){
     var a = e.target && e.target.closest ? e.target.closest('a[href="hub.html"]') : null;
@@ -428,7 +429,7 @@ var API = API_PROD;
 try { var qa = new URLSearchParams(location.search).get('annapi'); if (qa && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = qa; } catch(_){}
 /* 權限中心網址（只拿來預熱；密碼本身由公告 GAS 在伺服器端拿去驗）。與 12 頁 AUTH-CORE v2 的 AUTH_API 同一條：權限中心換網址時這裡也要改（auth-center skill 地雷 5） */
 var AUTH_API = 'https://script.google.com/macros/s/AKfycbyQ9LWY74Ix8VBe1gDoMdSF5eH74ratL7_f0EUUHi37IH3bXhkIJMx4WB2I-c-MLsWtLQ/exec';
-var K_VIEW = 'ann:pw', K_PUB = 'ann:pub', MAX_FILE = 10*1024*1024, MAX_ATT = 10, PAGE = 40, BATCH = 20;
+var K_VIEW = 'ann:pw2', K_PUB = 'ann:pub', MAX_FILE = 10*1024*1024, MAX_ATT = 10, PAGE = 40, BATCH = 20;
 var S = { pw:'', pub:'', anns:[], works:[], opts:{}, loadedAt:'', annSt:'on', wkSt:'open', wkSort:{k:'due_date',d:1}, annShown:PAGE, cur:null, curWork:null, editId:'', editBase:'', editAtts:[], newFiles:[], imp:null };
 try { var _ws=JSON.parse(localStorage.getItem('ann:wksort')||'null'); if (_ws && /^(date|due_date|last)$/.test(_ws.k) && (_ws.d===1||_ws.d===-1)) S.wkSort=_ws; } catch(_){}
 
@@ -444,6 +445,7 @@ function clean(h){ return DOMPurify.sanitize(String(h||''), { FORBID_TAGS:['styl
 function call(body, pw, ms){
   body = Object.assign({}, body, { password: pw });
   if (window.__DC_HQ && pw && pw === window.__DC_HQ) body.asHq = true;   /* 2026-10-17 入口總部身分：後端改驗總部密碼 */
+  if (window.__DC_ST && (body.action==='bundle' || body.action==='workList')) { body.wAs = window.__DC_ST.sid; body.wPw = window.__DC_ST.pw; }   /* 2026-11-30 v15 */
   var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function(){ if(ctl) ctl.abort(); }, ms||60000);
   return fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body), signal: ctl?ctl.signal:undefined })
     .then(function(r){ return r.json(); })
@@ -488,7 +490,7 @@ function gate(mode){
   var g=$('gate'), inp=$('gPwd'), btn=$('gBtn'), err=$('gErr');
   g.style.display='flex'; err.textContent=''; inp.value=''; setTimeout(function(){ inp.value=''; inp.focus(); }, 120);
   $('gTitle').textContent = mode==='pub' ? '✏️ 管理者模式' : '🔐 工作清單';
-  $('gSub').textContent = mode==='pub' ? '請輸入「管理者」密碼（只發給管理者）' : '看工作清單要輸入「看公告」密碼（看公告不用密碼）';
+  $('gSub').innerHTML = mode==='pub' ? '請輸入「管理者」密碼（只發給管理者）' : '看全部工作要輸入「工作清單管理者」密碼。<br>一般同仁請用 <a href="work-app.html" target="_top">「自己做」App</a> 看自己的工作。';
   $('gFoot').innerHTML = '<a href="#" id="gCancel">' + (mode==='pub' ? '取消' : '取消，回去看公告') + '</a>';
   $('gCancel').onclick = function(e){ e.preventDefault(); g.style.display='none'; if (mode!=='pub' && S.workLocked) showTab('ann'); };
   warm();
@@ -560,7 +562,7 @@ function loadAll(){
 }
 function applyBundle(d){
   S.anns = d.list.rows; S.workLocked = !d.work; S.works = d.work ? d.work.rows : S.works; S.opts = d.options || {};
-  if (d.work) { cacheWorks(d.work.rows); S.workStale=false; }
+  if (d.work) { cacheWorks(d.work.rows); S.workStale=false; } else { S.works=[]; try{ localStorage.removeItem(K_WCACHE); }catch(_){} }   /* v15：沒權限就清掉暫存 */
   S.loadedAt = new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});
   var nu = S.anns.filter(function(a){ return a.src==='nueip'; }).length;
   dsb('dsb-auto','公告 <b>'+S.anns.length+'</b> 則（NUEIP 搬來 '+nu+'）・工作 '+(S.workLocked?'—（這次沒讀到）':'<b>'+S.works.length+'</b> 件')+' ｜ 讀取時間 '+S.loadedAt);
@@ -571,7 +573,8 @@ function applyBundle(d){
   else refreshOpenWork();
 }
 /* v1.6：工作清單本機暫存（只存工作與留言，不存公告；約 80KB）。讀不到／寫不進去就當沒有 */
-var K_WCACHE='ann:workcache:v1';
+var K_WCACHE='ann:workcache:v2';   /* v15：v1 是改版前（看得到全部）的暫存，不再讀 */
+try{ localStorage.removeItem('ann:workcache:v1'); }catch(_){}
 function cacheWorks(rows){ try{ localStorage.setItem(K_WCACHE, JSON.stringify({ at:Date.now(), rows:rows })); }catch(_){} }
 function cachedWorks(){ try{ var o=JSON.parse(localStorage.getItem(K_WCACHE)||'null'); return (o && Array.isArray(o.rows)) ? o : null; }catch(_){ return null; } }
 /* 新資料到了：工作視窗開著（看的模式）就換成新的那一份、只重畫留言，不動正在打的留言 */
@@ -594,6 +597,12 @@ function loadWorkFirst(){
     S.works=c.rows; S.workStale=c.at; fillOpts(); renderWork(); S.deepWDone=1; openWork(S.deepW);
   } else showWorkLoading();
   return callRead({action:'workList'}, S.pw, 60000).then(function(r){
+    if (!r.ok && (r.code==='locked' || r.code==='auth')) {   /* v15：沒管理者密碼 → 改用 App 打開這件 */
+      if (r.code==='auth') { S.pw=''; ss(K_VIEW,null); }
+      showWorkLoading('🔒 這件工作請用「自己做」App 打開（登入後就看得到交辦給你的工作）。<br><br><a class="btn" href="work-app.html#w='+encodeURIComponent(S.deepW)+'" target="_top">用「自己做」App 打開</a>　<a href="#" id="wkGateLnk">我是管理者</a>');
+      var gl=$('wkGateLnk'); if (gl) gl.onclick=function(e){ e.preventDefault(); $('mWork').classList.remove('on'); gate('view'); };
+      return;
+    }
     if (!r.ok) { if (!S.deepWDone) showWorkLoading('❌ 讀取失敗：'+esc(r.msg)+'　<a href="#" onclick="location.reload();return false">重新整理</a>'); return; }
     cacheWorks(r.data.rows); S.works=r.data.rows; S.workStale=false; S.workLocked=false; fillOpts(); renderWork();
     if (!S.deepWDone) { S.deepWDone=1; openWork(S.deepW); } else refreshOpenWork();
@@ -824,8 +833,8 @@ function wkSortMark(){
 function renderWork(){
   if (S.workLocked) {
     $('cWork').textContent='🔒';
-    $('wkBody').innerHTML='<tr><td colspan="9" class="empty">工作清單這次沒讀到，按「重新整理」再試一次　<button class="btn" type="button" id="wkUnlock">重新整理</button></td></tr>';   /* v1.4：免密碼；只有後端沒回工作清單時才會到這裡 */
-    $('wkUnlock').onclick=function(){ location.reload(); };
+    $('wkBody').innerHTML='<tr><td colspan="9" class="empty">🔒 工作清單只有管理者看得到全部。一般同仁請用<a href="work-app.html" target="_top">「自己做」App</a>看交辦給自己的工作。　<button class="btn" type="button" id="wkUnlock">輸入管理者密碼</button></td></tr>';   /* v15（2026-11-30）：工作清單要管理者密碼或決策中心店身分 */
+    $('wkUnlock').onclick=function(){ gate('view'); };
     return;
   }
   ['open','done','all'].forEach(function(k){ var b=document.querySelector('#wkSt [data-v="'+k+'"] .c'); if(b) b.textContent=wkFiltered(k).length; });
@@ -1095,7 +1104,7 @@ if (S.pub) setPub(true);
 var h=(location.hash||'').slice(1);
 S.deepW = /^w=/.test(h) ? decodeURIComponent(h.slice(2)) : '';   /* v1.5：#w=工作編號（104 公告連過來）先記下，讀完資料再打開 */
 if (h==='work' || S.deepW) showTab('work'); else if (h==='imp' && S.pub) showTab('imp');
-S.workLocked = false;   /* v1.4（2026-10-06 晚）：工作清單免密碼 */
+S.workLocked = false;   /* v15：先當可讀（暫存畫面），bundle 回來沒權限就鎖 */
 if (/__ANNOUNCE_DEPLOYMENT__/.test(API)) { $('gate').style.display='none'; dsb('dsb-err','⚠️ 公告系統後端還沒部署完成（等經營者完成 Google 授權）。'); return; }
 if (S.pw) warmAuth();   /* 已存「看公告」密碼：bundle 帶著送（連工作清單一起拿），順手叫醒權限中心 */
 if (S.deepW) loadWorkFirst();   /* v1.6：104 連過來＝先只讀工作清單、馬上打開那件工作 */
