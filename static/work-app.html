@@ -105,7 +105,7 @@ header.top .me{font-size:13px;opacity:.92;text-align:right;line-height:1.25}
 .disc .h{font-size:13px;color:var(--muted)}
 .disc .h b{color:var(--text)}
 .disc .x{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;margin-top:2px}
-.disc.pend{opacity:.75;border-left-style:dashed}.disc.fail{border-left-color:var(--red);opacity:1}.disc .st{font-size:12px;color:var(--muted);margin-top:3px}.disc.fail .st{color:var(--red)}.disc .st a{margin-left:10px;color:var(--main);font-weight:700}
+.card.upl{border-left:4px solid var(--main);font-weight:700}.card.upl.fail{border-left-color:var(--red);color:var(--red)}.card.upl .msg{font-weight:400}.disc.pend{opacity:.75;border-left-style:dashed}.disc.fail{border-left-color:var(--red);opacity:1}.disc .st{font-size:12px;color:var(--muted);margin-top:3px}.disc.fail .st{color:var(--red)}.disc .st a{margin-left:10px;color:var(--main);font-weight:700}
 .att{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .att a{font-size:13px;color:var(--main);text-decoration:none;border:1px solid var(--border);border-radius:8px;padding:4px 8px;background:var(--card);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 textarea,input[type=text],input[type=password],input[type=date],input[type=search],select{width:100%;border:1px solid var(--border);background:var(--card);border-radius:12px;padding:11px 12px}
@@ -366,9 +366,9 @@ function load(force){
   else $('listMsg').textContent='更新中…';
   $('listMsg').classList.remove('err');
   return call(authBody({ action:'appWork' }), 40000).then(function(d){   /* v14：帶身分，後端只回看得到的工作 */
-    var oldP = {}; (S.rows||[]).forEach(function(x){ if (x.pend && x.pend.length) oldP[x.work_id] = x.pend; });   /* 傳送中的回覆不要被重新整理洗掉 */
-    S.rows = fixRows(d.rows); S.rows.forEach(function(x){ if (oldP[x.work_id]) x.pend = oldP[x.work_id]; }); S.loadedAt = Date.now(); S.days = d.days;
-    try { lsSet(K_CACHE, JSON.stringify({ at:Date.now(), rows:S.rows }, function(k,v){ return k==='pend'?undefined:v; })); } catch(_){}
+    var oldP = {}, oldU = {}; (S.rows||[]).forEach(function(x){ if (x.pend && x.pend.length) oldP[x.work_id] = x.pend; if (x.upl) oldU[x.work_id] = x.upl; });   /* 傳送中的回覆、附件上傳進度不要被重新整理洗掉 */
+    S.rows = fixRows(d.rows); S.rows.forEach(function(x){ if (oldP[x.work_id]) x.pend = oldP[x.work_id]; if (oldU[x.work_id]) x.upl = oldU[x.work_id]; }); S.loadedAt = Date.now(); S.days = d.days;
+    try { lsSet(K_CACHE, JSON.stringify({ at:Date.now(), rows:S.rows }, function(k,v){ return (k==='pend'||k==='upl')?undefined:v; })); } catch(_){}
     $('listMsg').textContent = '';
     renderList();
     if (S.open) { var w = byId(S.open); if (w) renderDetail(w); }
@@ -593,7 +593,7 @@ function renderDetail(w){
       rs.map(function(x){ return '<span class="chip '+(x.ok?'ok':'wait')+'">'+(x.ok?'✓ ':'… ')+esc(x.who)+'</span>'; }).join('')+'</div>':'')+
     '</div>'+
     (html?'<div class="sec">工作內容</div><div class="card content">'+html+'</div>':'')+
-    attHtml(w)+
+    attHtml(w)+uplHtml(w)+
     (canEdit(w)?'<div class="btns">'+
       (w.progress!=='已完成'?'<button class="btn sec2" data-act="done">✓ 標成已完成</button>':'<button class="btn sec2" data-act="reopen">改回進行中</button>')+
       '<button class="btn sec2" data-act="edit">✎ 修改</button></div>':'')+
@@ -632,6 +632,9 @@ $('dBody').addEventListener('click', function(e){
   var b = e.target.closest('[data-act]'); if (!b) return;
   var w = byId(S.open); if (!w) return;
   var a = b.getAttribute('data-act');
+  if (a==='uplok') { w.upl=null; renderDetail(w); return; }
+  if (a==='uplretry') { var bf=(w.upl&&w.upl.bad||[]).filter(function(b){ return b.f; }).map(function(b){ return b.f; }); w.upl=null; if (bf.length) bgUpload(w.work_id, bf, []); else renderDetail(w); return; }
+  if (upBusy(w) && a!=='del') { toast('附件還在上傳，傳完再改'); return; }
   if (a==='edit') openEdit(w);
   else if (a==='done') quickSave(w, '已完成');
   else if (a==='reopen') quickSave(w, '進行中');
@@ -688,7 +691,7 @@ function b64(file){ return new Promise(function(res, rej){ var r = new FileReade
    成功 → 換成伺服器版本，再另外通知對方（discussPush，不卡回覆）；失敗 → 標 ❌、可重送（同一個 rq，不會重複）。 */
 var sendQ = Promise.resolve(), lidN = 0;
 function pendAll(){ var n=0; (S.rows||[]).forEach(function(w){ n += (w.pend||[]).filter(function(q){ return !q.fail; }).length; }); return n; }
-window.addEventListener('beforeunload', function(e){ if (pendAll()) { e.preventDefault(); e.returnValue=''; } });
+window.addEventListener('beforeunload', function(e){ if (pendAll() || upAll()) { e.preventDefault(); e.returnValue=''; } });
 function sendReply(quick){
   var w = byId(S.open), text = quick || $('rText').value.trim();
   if (!w) return;
@@ -837,16 +840,43 @@ function openEdit(w){
   history.pushState({ v:'e' }, '', location.hash || '#new');
   if (!w) setTimeout(function(){ $('eItem').focus(); }, 50);
 }
-/* 工作先存 → 附件一個一個傳（失敗只影響那一個）→ 拿掉的附件 */
-function uploadAll(id, files, done){
-  var ok=0, bad=[];
-  return files.reduce(function(p, f, i){
+/* 發工作／修改（2026-11-30 經營者：「發出和回覆工作清單很慢」→ 做 1～4）：
+   按送出 → 只等「存檔」這一步（約 1～2 秒）→ 表單馬上關、畫面直接換成新內容（不再整份重讀）；
+   推播與 Email 另外呼叫 appWorkPush（不卡畫面）；附件在工作頁背景一個一個傳（顯示進度，失敗可重傳）。
+   後端還是舊版（沒回 work／push）也能用：自己用表單內容組出這件工作。 */
+function tgText(t){ var a=[]; if (t.all) a.push('全體店長'); (t.stores||[]).forEach(function(n){ a.push(n+'號店'); }); (t.groups||[]).forEach(function(g){ a.push(g); }); (t.people||[]).forEach(function(n){ a.push(n); }); return a.join('、'); }
+function nowStr(){ var d=new Date(Date.now()+8*3600e3).toISOString(); return d.slice(0,10)+' '+d.slice(11,19); }
+function upBusy(w){ return !!(w && w.upl && !w.upl.fin); }
+function upAll(){ var n=0; (S.rows||[]).forEach(function(w){ if (upBusy(w)) n++; }); return n; }
+function uplHtml(w){
+  var u = w.upl; if (!u) return '';
+  if (!u.fin) return '<div class="card upl">⏳ 附件上傳中 '+u.done+'/'+u.total+(u.cur?'：'+esc(u.cur):'')+'<div class="msg">傳完前請先不要關掉 App</div></div>';
+  if (u.bad.length) return '<div class="card upl fail">❌ '+u.bad.length+' 個附件沒傳成功：'+u.bad.map(function(b){ return esc(b.name)+'（'+esc(b.err)+'）'; }).join('、')+
+    '<div class="btns" style="margin:8px 0 0">'+(u.bad.some(function(b){ return b.f; })?'<button class="btn sec2" data-act="uplretry">重傳</button>':'')+'<button class="btn sec2" data-act="uplok">知道了</button></div></div>';
+  return '';
+}
+function bgUpload(id, files, dels){
+  var w = byId(id); if (!w) return;
+  var u = w.upl = { total:files.length, done:0, cur:'', bad:[], fin:false };
+  if (S.open===id) renderDetail(w);
+  var step = function(){ var x=byId(id); if (x) { x.upl=u; if (S.open===id) renderDetail(x); } };
+  files.reduce(function(p, f){
     return p.then(function(){
-      $('eMsg').textContent='上傳附件 '+(i+1)+'/'+files.length+'：'+f.name;
+      u.cur = f.name; step();
       return b64(f).then(function(d){ return call(authBody({ action:'appWorkUpload', work_id:id, fname:f.name, mime:f.type||'application/octet-stream', b64:d }), 120000); })
-        .then(function(){ ok++; }).catch(function(e){ if (authFail(e)) throw e; bad.push(f.name+'（'+e.message+'）'); });
+        .then(function(d){ var x=byId(id); u.done++; if (x) { x.att = x.att || { note:'', files:[] }; x.att.files = (x.att.files||[]).concat(d && d.file ? [d.file] : []); if (d && d.updated_at) x.updated_at = d.updated_at; } })
+        .catch(function(e){ if (authFail(e)) throw e; u.done++; u.bad.push({ name:f.name, err:e.message||'失敗', f:f }); });
     });
-  }, Promise.resolve()).then(function(){ return { ok:ok, bad:bad }; });
+  }, Promise.resolve())
+  .then(function(){
+    return dels.reduce(function(p, aid){ return p.then(function(){
+      return call(authBody({ action:'appWorkAttDel', work_id:id, aid:aid }))
+        .then(function(d){ var x=byId(id); if (x && x.att && x.att.files) x.att.files = x.att.files.filter(function(a){ return a.aid!==aid; }); if (x && d && d.updated_at) x.updated_at = d.updated_at; })
+        .catch(function(e){ if (authFail(e)) throw e; u.bad.push({ name:'拿掉附件', err:e.message||'失敗' }); });
+    }); }, Promise.resolve());
+  })
+  .then(function(){ u.fin = true; u.cur = ''; step(); toast(u.bad.length ? '有附件沒傳成功，可以按「重傳」' : '附件已上傳', u.bad.length?3500:2200); S.loadedAt=0; return load(true); })
+  .catch(function(){ u.fin = true; step(); });
 }
 $('eSave').addEventListener('click', function(){
   var item=$('eItem').value.replace(/\s+/g,' ').trim(), t=S.tg;
@@ -854,24 +884,42 @@ $('eSave').addEventListener('click', function(){
   if (!$('eDue').value) { $('eMsg').textContent='請選完成期限'; return; }
   if (!t.all && !t.stores.length && !t.groups.length && !t.people.length) { $('eMsg').textContent='請選交辦對象'; return; }
   var w = S.editing ? byId(S.editing) : null;
-  var work = { item:item, due_date:$('eDue').value, importance:S.imp, progress: w ? $('eProg').value : '未開始', targets:{ all:t.all?1:0, stores:t.stores, groups:t.groups, people:t.people }, att_note:$('eAttNote').value.trim() };
-  if (!$('eTextBox').classList.contains('hide')) work.text = $('eText').value;
+  if (upBusy(w)) { $('eMsg').textContent='附件還在上傳，傳完再存'; return; }
+  var tg = { all:t.all?1:0, stores:t.stores.slice(), groups:t.groups.slice(), people:t.people.slice() };
+  var work = { item:item, due_date:$('eDue').value, importance:S.imp, progress: w ? $('eProg').value : '未開始', targets:tg, att_note:$('eAttNote').value.trim() };
+  var hasText = !$('eTextBox').classList.contains('hide');
+  if (hasText) work.text = $('eText').value;
   if (w) { work.work_id = w.work_id; work.base_updated = w.updated_at; }
-  var files = S.efiles.slice(), dels = S.edel.slice(), id = null;
+  var files = S.efiles.slice(), dels = S.edel.slice();
   $('eSave').disabled=true; $('eMsg').textContent='送出中…';
-  call(authBody({ action:'appWorkSave', work:work }))
-  .then(function(d){ id = d.work_id; return uploadAll(id, files); })
-  .then(function(r){
-    return dels.reduce(function(p, aid){ return p.then(function(){ return call(authBody({ action:'appWorkAttDel', work_id:id, aid:aid })).catch(function(e){ r.bad.push('拿掉附件失敗（'+e.message+'）'); }); }); }, Promise.resolve()).then(function(){ return r; });
-  })
-  .then(function(r){
+  call(authBody({ action:'appWorkSave', work:work, pushLater:1 }))
+  .then(function(d){
+    var id = d.work_id;
+    if (d.push) { try { fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'appWorkPush', key:d.push }), keepalive:true }).catch(function(){}); } catch(_){} }
+    var txt = hasText ? String(work.text||'').replace(/\r\n?/g,'\n').trim() : null;
+    if (!w) {   /* 新工作：用後端回的那件；舊後端沒回就自己組 */
+      var nw = d.work ? fixRows([d.work])[0] : { work_id:id, src:'app', item:item, owner:tgText(tg), creator:S.auth.name+'（'+S.auth.label+'）', creator_store:String(S.auth.as), date:today(), due_date:work.due_date, done_date:'',
+        progress:'未開始', importance:S.imp, text:txt||'', html:esc(txt||'').replace(/\n/g,'<br>'), created_at:nowStr(), updated_at:d.updated_at, targets:tg, att:{ note:work.att_note, files:[] } };
+      nw.discuss = nw.discuss || []; if (!nw.att) nw.att = { note:work.att_note, files:[] };
+      S.rows = [nw].concat(S.rows.filter(function(x){ return x.work_id!==id; }));
+    } else {    /* 修改：直接改這件 */
+      w.item=item; w.due_date=work.due_date; w.importance=S.imp; w.progress=work.progress; w.targets=tg; w.owner=tgText(tg); w.updated_at=d.updated_at;
+      if (work.progress==='已完成') w.done_date = w.done_date || today(); else w.done_date = '';
+      w.att = w.att || { files:[] }; w.att.note = work.att_note;
+      if (txt!==null) { w.text = txt; w.html = esc(txt).replace(/\n/g,'<br>'); }
+    }
+    try { lsSet(K_CACHE, JSON.stringify({ at:Date.now(), rows:S.rows }, function(k,v){ return (k==='pend'||k==='upl')?undefined:v; })); } catch(_){}
     $('eMsg').textContent=''; $('vEdit').classList.remove('on');
-    if (r.bad.length) alert('工作已'+(w?'儲存':'發出')+'，但這些附件沒成功，請到工作頁按「修改」再補：\n'+r.bad.join('\n')); else toast(w?'已儲存':'已發出');
-    return load(true).then(function(){ if (w) { history.back(); } else { history.replaceState(null,'',location.pathname+location.search); openWork(id); } });
+    S.loadedAt = 0; renderList();
+    toast((w?'已儲存':'已發出')+(files.length||dels.length?'，附件背景上傳中':''));
+    if (w) { history.back(); } else { history.replaceState(null,'',location.pathname+location.search); openWork(id); }
+    if (files.length || dels.length) bgUpload(id, files, dels);
+    else if (d.push || d.work) { /* 新版後端：系統紀錄（轉交）等過幾秒背景補讀，不卡畫面 */ setTimeout(function(){ load(true); }, w?1500:4000); }
+    else load(true);
   })
-  .catch(function(e){ if (!authFail(e)) $('eMsg').textContent='沒有成功：'+e.message; if (id && !w) { S.editing=id; } })
+  .catch(function(e){ if (!authFail(e)) $('eMsg').textContent='沒有成功：'+e.message; })
   .finally(function(){ $('eSave').disabled=false; });
-});
+})
 
 /* ===== 名單管理（體驗中心）：群組名單、體驗中心／出貨中心人員；門市名單＝104 班表（只能看）===== */
 $('btnAdmin').addEventListener('click', openAdmin);
