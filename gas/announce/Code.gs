@@ -30,7 +30,8 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v13';   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
+var VERSION = 'announce-api-v14';   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
+// v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
 // v11.2：   // 2026-11-26 晚 v11：交辦對象（全體店長／店／群組／人）、工作附件、人員名單（104 班表）、群組與人員維護、轉交紀錄、出貨中心登入
 // v10 說明：   // 2026-11-26 v10：手機版工作清單 App（appAuth／appWork／appWorkSave／appWorkDel；店長與體驗中心都能發工作；fact_work 第 21 欄 creator_store）
@@ -1163,7 +1164,7 @@ function promoAttDel_(p, who) {
 TABS.fact_work.push('creator_store', 'targets', 'att');
 TABS.dim_app_group = ['group', 'name', 'sort', 'updated_at', 'updated_by'];
 TABS.dim_app_staff = ['unit', 'name', 'role', 'active', 'updated_at', 'updated_by'];
-ACTIONS.appAuth = appAuth_; ACTIONS.appWork = appWork_; ACTIONS.appWorkSave = appWorkSave_; ACTIONS.appWorkDel = appWorkDel_;
+ACTIONS.appAuth = appAuth_; ACTIONS.appWork = appWorkMine_; ACTIONS.appWorkSave = appWorkSave_; ACTIONS.appWorkDel = appWorkDel_;
 ACTIONS.appMeta = appMeta_; ACTIONS.appGroupSave = appGroupSave_; ACTIONS.appStaffSave = appStaffSave_;
 ACTIONS.appWorkUpload = appWorkUpload_; ACTIONS.appWorkAttDel = appWorkAttDel_;
 ['appAuth', 'appWork', 'appWorkSave', 'appWorkDel', 'appMeta', 'appGroupSave', 'appStaffSave', 'appWorkUpload', 'appWorkAttDel'].forEach(function (a) { OPEN[a] = 1; });   /* 自己驗密碼（店密碼／體驗中心／出貨中心），不走 announce 密碼 */
@@ -1176,6 +1177,7 @@ var SCHED_SS_ID = '19X3cqX70aWNTc6KFTP5jushG5S06xNicYV1ulDXl-hM';   /* 排班分
 function appWho_(p) {
   var as = String(p.as == null ? '' : p.as).trim();
   function chk(dash, label) { try { auth_(p.pw, dash); } catch (e) { Utilities.sleep(600); throw fail_(errMsg_(e).replace(/^密碼不對/, label + '密碼不對').replace('請輸入密碼', '請輸入' + label + '密碼'), 'auth'); } }
+  if (as === 'admin') { chk(DASH_WADMIN, '管理者'); return { key: 'admin', label: '管理者', hq: true, admin: true }; }   /* v14 */
   if (as === 'hq') { chk(DASH_HQ, '體驗中心'); return { key: 'hq', label: '體驗中心', hq: true }; }
   if (as === 'dc') { chk('purchase_dc', '出貨中心'); return { key: 'dc', label: '出貨中心', hq: false }; }
   var st = storeOf_(as);
@@ -1189,7 +1191,25 @@ function appName_(p) {
 }
 function appAuth_(p) {
   var w = appWho_(p);
-  return { data: { as: w.key, label: w.label, hq: w.hq, stores: STORE_DEF.map(function (s) { return { id: s[0], short: s[2] }; }), meta: appMetaData_() } };
+  return { data: { as: w.key, label: w.label, hq: w.hq, admin: !!w.admin, stores: STORE_DEF.map(function (s) { return { id: s[0], short: s[2] }; }), meta: appMetaData_() } };
+}
+/* v14（2026-11-30，經營者：「一般員工只能看到自己發出去的工作清單和自己收到的工作清單」「另外給我一組管理者帳號，直接看到全部」）
+ *   App 讀清單一律先驗身分，再依身分篩：管理者（as＝admin，dim_auth work_admin）＝全部；
+ *   門市＝這家店發的（creator_store）＋交辦給這家店／全體店長＋交辦給我（名字、群組）；
+ *   體驗中心／出貨中心＝我自己發的（creator_store 同單位且交辦人是我）＋交辦給我（名字、群組）。
+ *   推播、寄信等系統內部計算照舊用 appWork_（不篩）。 */
+var DASH_WADMIN = 'work_admin';
+function appWorkMine_(p) {
+  var w = appWho_(p), name = appName_(p), res = appWork_(p, '系統');
+  res.data.admin = !!w.admin;
+  if (w.admin) return res;
+  var G = appGroups_(), st = Number(w.key) || 0, who = { as: st ? w.key : '', name: name };
+  res.data.rows = res.data.rows.filter(function (r) {
+    var cs = String(r.creator_store || ''), cName = String(r.creator || '').replace(/（.*$/, '').trim();
+    if (cs === w.key && (st || appNameMatch_(cName, name))) return true;   /* 我（們店）發的 */
+    return appHit_(appTgOf_(r, G), G, who);                                 /* 交辦給我（們店） */
+  });
+  return res;
 }
 function appWork_(p, who) {
   var all = workList_(p, who).data.rows, d = new Date(); d.setDate(d.getDate() - APP_DAYS);
@@ -1553,8 +1573,8 @@ function pushReply_(wid, author, role) {
     var w = load_('fact_work', true).rows.filter(function (x) { return x.work_id === wid && x.deleted !== 'Y'; })[0]; if (!w || /系統紀錄/.test(role || '')) return 0;
     var G = appGroups_(), tg = appTgOf_({ targets: appParseJson_(w.targets, null), owner: w.owner }, G);
     var cName = String(w.creator || '').replace(/（.*$/, '').trim(), cAs = String(w.creator_store || '');
-    var byCreator = appNameMatch_(author, cName) && (!cAs || appStoreOfRole_(role) === Number(cAs) || /體驗中心|出貨中心/.test(role || '') || cAs === 'hq' || cAs === 'dc');
-    var rAs = appStoreOfRole_(role) || (/體驗中心/.test(role || '') ? 'hq' : (/出貨中心/.test(role || '') ? 'dc' : ''));
+    var byCreator = appNameMatch_(author, cName) && (!cAs || appStoreOfRole_(role) === Number(cAs) || /體驗中心|出貨中心|管理者/.test(role || '') || cAs === 'hq' || cAs === 'dc' || cAs === 'admin');
+    var rAs = appStoreOfRole_(role) || (/體驗中心/.test(role || '') ? 'hq' : (/出貨中心/.test(role || '') ? 'dc' : (/管理者/.test(role || '') ? 'admin' : '')));
     var title = '💬 ' + author + '：' + w.item;
     if (byCreator) return pushTo_(function (s) { return !appNameMatch_(s.name, author) && appHit_(tg, G, { as: s.as, name: s.name }); }, title, '交辦人留言了，點開看', wid, 'r' + wid);
     return pushTo_(function (s) { return appNameMatch_(s.name, cName) && (!cAs || String(s.as) === cAs) && !(String(s.as) === String(rAs) && appNameMatch_(s.name, author)); }, title, (role ? role + ' ' : '') + '回覆了你交辦的工作', wid, 'r' + wid);
