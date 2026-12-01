@@ -366,7 +366,7 @@ function showFull(msg){
   $('lgMsg').textContent = msg || ''; $('lgPw').focus();
 }
 $('lgQNames').addEventListener('click', function(e){ var b=e.target.closest('[data-n]'); if(!b) return; lgPick=b.getAttribute('data-n'); [].forEach.call($('lgQNames').querySelectorAll('button'), function(x){ x.classList.toggle('on', x===b); }); $('lgQPin').focus(); });
-$('lgToFull').addEventListener('click', function(e){ e.preventDefault(); showFull('第一次登入、名單上沒有你、或忘記密碼：先輸入單位密碼，下一步會用 Email 驗證碼設定個人密碼。'); });
+$('lgToFull').addEventListener('click', function(e){ e.preventDefault(); showFull(/^\d+$/.test(String(lgSel)) ? '第一次登入、名單上沒有你、或忘記密碼：先輸入門市首次登入密碼，下一步會用 Email 驗證碼設定個人密碼。' : '第一次登入、名單上沒有你、或忘記密碼：先輸入單位密碼，下一步會用 Email 驗證碼設定個人密碼。'); });
 function quickLogin(){
   var pin=$('lgQPin').value.trim();
   if (!lgPick) return $('lgMsg').textContent='請點你的名字';
@@ -384,7 +384,7 @@ $('lgQGo').addEventListener('click', quickLogin);
 $('lgQPin').addEventListener('keydown', function(e){ if (e.key==='Enter' && !e.isComposing) quickLogin(); });
 function markStore(){
   [].forEach.call($('lgStores').querySelectorAll('button'), function(b){ b.classList.toggle('on', b.getAttribute('data-s')===lgSel); });
-  $('lgPwLabel').textContent = lgSel==='hq' ? '體驗中心密碼（和決策中心同一組）' : (lgSel==='dc' ? '出貨中心密碼' : (lgSel==='admin' ? '管理者密碼（看得到全部工作）' : '店密碼（和決策中心同一組）'));
+  $('lgPwLabel').textContent = lgSel==='hq' ? '體驗中心密碼（和決策中心同一組）' : (lgSel==='dc' ? '出貨中心密碼' : (lgSel==='admin' ? '管理者密碼（看得到全部工作）' : '門市首次登入密碼（12 家店同一組，問店長）'));
 }
 $('lgStores').addEventListener('click', function(e){ var b=e.target.closest('button'); if(!b) return; selectUnit(b.getAttribute('data-s')); });
 $('lgGo').addEventListener('click', doLogin);
@@ -400,8 +400,9 @@ function doLogin(){
   if (!lgSel) return $('lgMsg').textContent='請先選幾號店、體驗中心或出貨中心';
   if (!pw) return $('lgMsg').textContent='請輸入密碼';
   $('lgMsg').textContent='確認中…'; $('lgGo').disabled=true;
-  call({ action:'appAuth', as:lgSel, pw:pw }, 60000).then(function(d){
-    lgPend = { as:String(d.as), label:d.label, hq:!!d.hq, admin:!!d.admin, pw:pw };
+  var first = /^\d+$/.test(String(lgSel)) ? 1 : 0;   /* v18.2：門市第一次登入用「首次登入密碼」 */
+  call({ action:'appAuth', as:lgSel, pw:pw, first:first }, 60000).then(function(d){
+    lgPend = { as:String(d.as), label:d.label, hq:!!d.hq, admin:!!d.admin, pw:pw, first:first };
     if (d.meta) { S.meta = d.meta; lsSet(K_META, JSON.stringify(d.meta)); }
     var ppl = unitPeople(S.meta, lgPend.as);
     $('lgNames').innerHTML = ppl.length ? ppl.map(function(x){ return '<button type="button" data-n="'+esc(x.name)+'"'+(x.name===lgPick?' class="on"':'')+'>'+esc(x.name)+(x.role?'<small>'+esc(x.role)+'</small>':'')+'</button>'; }).join('') : '<div class="msg">這個單位還沒有名單，請在下面填名字</div>';
@@ -412,7 +413,7 @@ $('lgNames').addEventListener('click', function(e){ var b=e.target.closest('[dat
 $('lgName').addEventListener('input', function(){ if ($('lgName').value.trim()) { lgPick=''; [].forEach.call($('lgNames').querySelectorAll('button'), function(x){ x.classList.remove('on'); }); } });
 /* v18（2026-12-01）：選完名字 → 個人密碼（第一次／忘記：Email 驗證碼設定）→ 拿登入憑證 tk。管理者登入照舊不用個人密碼 */
 var lgName2 = '';
-function pinBody(o){ o.as = lgPend.as; o.pw = lgPend.pw; o.name = lgName2; return o; }
+function pinBody(o){ o.as = lgPend.as; o.pw = lgPend.pw; o.first = lgPend.first || 0; o.name = lgName2; return o; }
 function enterWith(tk){
   S.auth = { as:lgPend.as, label:lgPend.label, hq:lgPend.hq, admin:!!lgPend.admin, pw:lgPend.admin?lgPend.pw:'', name:lgName2, tk:tk||'' };   /* v18.1：一般同仁不存單位密碼，之後都用 tk */
   lsSet(K_AUTH, JSON.stringify(S.auth)); lsDel(K_CACHE); S.rows=[]; $('lgPw').value='';   /* v14：換人登入不顯示上一位的暫存清單 */
