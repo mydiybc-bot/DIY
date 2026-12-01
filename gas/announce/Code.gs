@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v17.1';   // 2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v17.2';   // 2026-12-01 v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1686,7 +1686,7 @@ function appPushTest_(p) {
  *   留言不寄信（只推播），免得信箱被灌爆。
  *   收件人：dim_app_email（name 姓名、email、emp_no 104 員工編號、unit、active N＝不寄）。名字要一字不差才寄。
  *     全體店長／指定門市＝該店班表職稱含「店長／資深」的人，沒有就該店魔導師，再沒有就該區主管（MAIL_STORE_FALLBACK）；群組＝成員；人員＝本人。
- *   寄件：MailApp，用部署者帳號（mydiybc@gmail.com），寄件人名稱「自己做 工作清單」；一封信用密件副本寄全部收件人（Gmail 一天約 100 位收件人上限）。
+ *   寄件：MailApp，用部署者帳號（mydiybc@gmail.com），寄件人名稱「自己做 工作清單」；v17.2 起一人一封、收件人直接寫本人（不再寄副本給 mydiybc，信只留在寄件備份）。Gmail 一天約 100 位收件人上限（一人一封算法相同）。
  *   寄信失敗不影響存檔（只記 log）；對不到 Email 的人記在 log（「Email 沒有：…」）。
  * --------------------------------------------------------------------- */
 TABS.dim_app_email = ['name', 'email', 'emp_no', 'unit', 'active', 'updated_at', 'updated_by'];
@@ -1703,7 +1703,7 @@ ACTIONS.discussPush = function (p) {
 OPEN.discussPush = 1;
 ACTIONS.appMailTest = appMailTest_; OPEN.appMailTest = 1; WRITES.appMailTest = 1;
 
-/* 寄件帳號自己的信箱（收件人放密件副本，彼此看不到）。用 Drive 擁有者取得、存指令碼屬性，不用多要 userinfo.email 權限 */
+/* 寄件帳號自己的信箱（v17.2 起寄信不再用到，只剩 mailAuthOnce 授權檢查用）。用 Drive 擁有者取得、存指令碼屬性，不用多要 userinfo.email 權限 */
 function mailSelf_() {
   var pr = PropertiesService.getScriptProperties(), m = pr.getProperty('MAIL_SELF');
   if (!m) { m = DriveApp.getFolderById(ROOT_FOLDER_ID).getOwner().getEmail(); pr.setProperty('MAIL_SELF', m); }
@@ -1733,12 +1733,18 @@ function mailPeopleOf_(tg, G) {
   (tg.people || []).forEach(function (n) { add(n, ''); });
   return out;
 }
+/* v17.2：一人一封、收件人＝本人（2026-12-01 經營者：信要寄給這個人，不是統一寄到 mydiybc）；回傳寄成功幾位 */
 function mailSend_(to, subject, html, wid) {
   try {
     if (!to.length) return 0;
     if (MailApp.getRemainingDailyQuota() < to.length) { log_('Email', 'mail', wid || '', false, '今天寄信額度不夠（剩 ' + MailApp.getRemainingDailyQuota() + '，要 ' + to.length + '）'); return 0; }
-    MailApp.sendEmail({ to: mailSelf_(), bcc: to.join(','), subject: subject, htmlBody: html, name: MAIL_FROM_NAME });
-    return to.length;
+    var n = 0, bad = [];
+    to.forEach(function (em) {
+      try { MailApp.sendEmail({ to: em, subject: subject, htmlBody: html, name: MAIL_FROM_NAME }); n++; }
+      catch (e) { bad.push(em + '：' + errMsg_(e)); }
+    });
+    if (bad.length) log_('Email', 'mail', wid || '', false, '寄失敗 ' + bad.length + ' 位：' + bad.join('；'));
+    return n;
   } catch (e) { log_('Email', 'mail', wid || '', false, errMsg_(e)); return 0; }
 }
 function mailWrap_(title, inner, link, btn) {
@@ -1791,10 +1797,17 @@ function mailDueDaily_() {
       var all0 = list.length; list = list.filter(function (w) { return !done[mdKey_(w, nm)]; }); skip += all0 - list.length;   /* v17.1：提醒過的不再寄 */
       if (!list.length) return;
       list.sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; });
-      var li = list.map(function (w) { return '<li style="margin:6px 0"><a href="' + mailEsc_(APP_URL + '#w=' + encodeURIComponent(w.work_id)) + '" style="color:#1f8a8a;font-weight:bold">' + mailEsc_(w.item) + '</a><br><span style="color:#666;font-size:13px">期限 ' + mailEsc_(w.due_date) + (w.due_date < tdy ? '（已過期）' : (w.due_date === tdy ? '（今天）' : '（明天）')) + (w.importance ? '｜' + mailEsc_(w.importance) : '') + '</span></li>'; }).join('');
-      var inner = '<p style="margin:0 0 6px">' + mailEsc_(nm) + ' 你好，下面 ' + list.length + ' 件工作今天或明天到期，你還沒回覆：</p><ul style="padding-left:20px;margin:0">' + li + '</ul>';
+      /* v17.2：分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫 */
+      var li = function (arr) { return arr.map(function (w) { return '<li style="margin:6px 0"><a href="' + mailEsc_(APP_URL + '#w=' + encodeURIComponent(w.work_id)) + '" style="color:#1f8a8a;font-weight:bold">' + mailEsc_(w.item) + '</a><br><span style="color:#666;font-size:13px">期限 ' + mailEsc_(w.due_date) + (w.due_date < tdy ? '（已過期）' : (w.due_date === tdy ? '（今天）' : '（明天）')) + (w.importance ? '｜' + mailEsc_(w.importance) : '') + '</span></li>'; }).join(''); };
+      var od = list.filter(function (w) { return w.due_date < tdy; }), soon = list.filter(function (w) { return w.due_date >= tdy; });
+      var ul = function (arr) { return '<ul style="padding-left:20px;margin:0 0 12px">' + li(arr) + '</ul>'; };
+      var inner = '<p style="margin:0 0 6px">' + mailEsc_(nm) + ' 你好，下面的工作你還沒回覆：</p>' +
+        (soon.length ? '<p style="margin:10px 0 4px;font-weight:bold">⏰ 今天或明天到期（' + soon.length + ' 件）</p>' + ul(soon) : '') +
+        (od.length ? '<p style="margin:10px 0 4px;font-weight:bold;color:#c0392b">⚠️ 已經過期（' + od.length + ' 件）</p>' + ul(od) : '');
+      var subj = '【到期提醒】' + [soon.length ? soon.length + ' 件今天或明天到期' : '', od.length ? od.length + ' 件已過期' : ''].filter(String).join('、');
+      var ttl = soon.length ? '⏰ 有工作快到期' : '⚠️ 有工作已過期';
       n++;
-      var ok = mailSend_([em], '【到期提醒】' + list.length + ' 件工作今天或明天到期', mailWrap_('⏰ 有工作快到期', inner, APP_URL, '打開工作清單'), 'due');
+      var ok = mailSend_([em], subj, mailWrap_(ttl, inner, APP_URL, '打開工作清單'), 'due');
       sent += ok;
       if (ok) { var mk = {}; list.forEach(function (w) { mk[mdKey_(w, nm)] = tdy; }); pr.setProperties(mk); }   /* 寄成功才記，寄失敗（額度不夠）明天再試 */
     });
