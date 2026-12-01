@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v18.5';   // 2026-12-01 v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v18.6';   // 2026-12-01 v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1231,7 +1231,9 @@ function appName_(p) {
   if (String(p.as || '').trim() !== 'admin') return pinTkName_(p);   /* v18：一般登入的名字只認個人密碼換來的登入憑證，不認前端自己帶的 name */
   var n = cleanTxt_(p.name, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim();
   if (!n) throw fail_('請填你的名字', 'invalid');
-  return n.slice(0, APP_NAME_MAX);
+  n = n.slice(0, APP_NAME_MAX);
+  if (APP_ADMINS.indexOf(n) < 0) throw fail_('「' + n + '」不在管理者名單，請用自己的單位登入', 'auth');   /* v18.6 */
+  return n;
 }
 function appAuth_(p) {
   var w = appWho_(p);
@@ -1242,7 +1244,8 @@ function appAuth_(p) {
  *   門市＝這家店發的（creator_store）＋交辦給這家店／全體店長＋交辦給我（名字、群組）；
  *   體驗中心／出貨中心＝我自己發的（creator_store 同單位且交辦人是我）＋交辦給我（名字、群組）。
  *   推播、寄信等系統內部計算照舊用 appWork_（不篩）。 */
-var DASH_WADMIN = 'work_admin', DASH_APPFIRST = 'app_first';   /* v18.2：12 店 App 首次登入共用密碼 */
+var DASH_WADMIN = 'work_admin', DASH_APPFIRST = 'app_first';
+var APP_ADMINS = ['林定嘉', '張奕暘', '許琇婷'];   /* v18.6（2026-12-01 經營者指定）：管理者登入只限這三人；要增減改這裡 */   /* v18.2：12 店 App 首次登入共用密碼 */
 function appWorkMine_(p) {
   var w = appWho_(p), name = appName_(p), res = appWork_(p, '系統');
   res.data.admin = !!w.admin;
@@ -1331,7 +1334,7 @@ function appMetaData_() {
   var r = appRoster_(), g = {}, staff = { hq: [], dc: [] };
   appSheet_('dim_app_group').rows.sort(function (a, b) { return (Number(a.sort) || 0) - (Number(b.sort) || 0); }).forEach(function (x) { if (x.group && x.name) (g[x.group] = g[x.group] || []).push(x.name); });
   appSheet_('dim_app_staff').rows.forEach(function (x) { if (x.name && x.active !== 'N' && staff[x.unit]) staff[x.unit].push({ name: x.name, role: x.role || '' }); });
-  return { stores: r.stores, open: r.open, months: r.months, rosterAt: r.at, groups: g, staff: staff,
+  return { stores: r.stores, open: r.open, months: r.months, rosterAt: r.at, groups: g, staff: staff, admins: APP_ADMINS,
     storeNames: STORE_DEF.map(function (s) { return { id: s[0], short: s[2], name: s[1] }; }) };
 }
 function appMeta_(p) { appWho_(p); return { data: appMetaData_() }; }
