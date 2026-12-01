@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v18.3';   // 2026-12-01 v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v18.4';   // 2026-12-01 v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1969,7 +1969,7 @@ function appPinSet_(p) {
   var U = pinUnits_(R.row); if (U.indexOf(x.w.key) < 0) U.push(x.w.key);
   var obj = { name: x.name, hash: pinHash_(pin, salt), salt: salt, ver: ver, updated_at: now_(), updated_by: x.name + '（' + x.w.label + '，Email 驗證）', units: U.join(',') };
   put_(t, R.row ? R.row._row : nextRow_(t), obj);
-  c.remove('pin:vers'); c.remove('pf:' + k); c.remove('pl:' + k); PropertiesService.getScriptProperties().deleteProperty('PFT|' + k);
+  c.remove('pin:vers'); c.remove('pin:names'); c.remove('pf:' + k); c.remove('pl:' + k); PropertiesService.getScriptProperties().deleteProperty('PFT|' + k);
   return { id: x.name, data: { name: x.name, tk: pinTk_(x.name, ver, x.w.key), as: x.w.key, label: x.w.label, hq: !!x.w.hq }, msg: '設定個人密碼：' + x.name + '（第 ' + ver + ' 版）' };
 }
 /* v18.1：有帶單位密碼（第一次在這個單位用）→ 驗單位密碼並把單位記進 units；沒帶 → 只能登入 units 裡的單位 */
@@ -1998,16 +1998,27 @@ function appPinLogin_(p) {
   c.remove('pf:' + k); pr.deleteProperty('PFT|' + k);
   if (withPw && pinUnits_(r).indexOf(x.w.key) < 0) {   /* 第一次在這個單位用 → 記下來（要鎖） */
     var lk = LockService.getScriptLock(); lk.waitLock(15000);
-    try { var R2 = pinRow_(x.name); pinUnitsCol_(R2.t); var U = pinUnits_(R2.row); U.push(x.w.key); put_(R2.t, R2.row._row, { units: U.join(',') }); } finally { lk.releaseLock(); }
+    try { var R2 = pinRow_(x.name); pinUnitsCol_(R2.t); var U = pinUnits_(R2.row); U.push(x.w.key); put_(R2.t, R2.row._row, { units: U.join(',') }); pinNamesClear_(); } finally { lk.releaseLock(); }
   }
   return { data: { name: x.name, tk: pinTk_(x.name, String(r.ver || '1'), x.w.key), as: x.w.key, label: x.w.label, hq: !!x.w.hq } };
 }
 /* v18.1：登入頁「你是誰」：這個單位設好個人密碼的人（只回名字，不用密碼） */
 function appPinNames_(p) {
+  var all = pinNamesAll_();
+  if (p.all) return { data: { all: all } };   /* v18.4：一次回全部單位 */
   var k = pinUnitKey_(p.as);
-  var names = appSheet_('dim_app_pin').rows.filter(function (r) { return r.name && r.hash && pinUnits_(r).indexOf(k) >= 0; }).map(function (r) { return r.name; });
-  return { data: { as: k, label: pinUnitWho_(k).label, names: names } };
+  return { data: { as: k, label: pinUnitWho_(k).label, names: all[k] || [] } };
 }
+/* v18.4：單位 → 設好個人密碼的名字；暫存 10 分鐘，pinNamesClear_ 清 */
+function pinNamesAll_() {
+  var c = CacheService.getScriptCache(), hit = c.get('pin:names');
+  if (hit) { try { return JSON.parse(hit); } catch (e) { } }
+  var m = {};
+  appSheet_('dim_app_pin').rows.forEach(function (r) { if (!r.name || !r.hash) return; pinUnits_(r).forEach(function (k) { (m[k] = m[k] || []).push(r.name); }); });
+  try { c.put('pin:names', JSON.stringify(m), 600); } catch (e) { }
+  return m;
+}
+function pinNamesClear_() { CacheService.getScriptCache().remove('pin:names'); }
 /* 管理者重設某人的個人密碼（清掉雜湊、版本 +1 → 那人所有手機登出，下次要收驗證碼重設） */
 function appPinReset_(p) {
   var w = appWho_(p); if (!w.admin) throw fail_('只有管理者可以重設個人密碼', 'deny');
@@ -2016,7 +2027,7 @@ function appPinReset_(p) {
   var R = pinRow_(target);
   if (!R.row || !R.row.hash) throw fail_('「' + target + '」還沒設定個人密碼，不用重設', 'invalid');
   put_(R.t, R.row._row, { hash: '', salt: '', ver: String((Number(R.row.ver) || 0) + 1), updated_at: now_(), updated_by: (who || '管理者') + '（管理者重設）' });
-  CacheService.getScriptCache().remove('pin:vers');
+  CacheService.getScriptCache().remove('pin:vers'); pinNamesClear_();
   return { id: target, data: { name: target }, msg: '重設個人密碼：' + target + '｜' + (who || '管理者') };
 }
 

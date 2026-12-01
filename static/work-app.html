@@ -339,26 +339,42 @@ function renderLogin(){
   $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide'); $('lgGo').classList.remove('hide');
   $('lgQuick').classList.add('hide'); $('lgFull').classList.add('hide');
   markStore();
-  if (lgSel) selectUnit(lgSel);
+  if (lgSel) selectUnit(lgSel); else pnFetch().catch(function(){});   /* v18.4：先抓名單，等一下切換單位就不用等 */
   installBanner('instL');
 }
 /* v18.1（2026-12-01 經營者：「完成後，輸入自己的登入密碼就好，不需要輸入單位的密碼」）：
    選單位 → 列出這個單位設好個人密碼的人 → 點名字＋個人密碼就進去；第一次／名單沒有我／忘記密碼 → 走單位密碼 */
-var lgQSeq = 0;
+/* v18.4（2026-12-01 經營者：「切換單位耗費時間很長約 5 秒，改成 1 秒內就換好」）：
+   打開登入頁就一次抓全部單位的名單（appPinNames all:1）存在手機（wa_pinnames_v1）；切換單位直接用手機上的，背景再更新 */
+var K_PINN = 'wa_pinnames_v1', PN = null, pnReq = null;
+try { PN = JSON.parse(lsGet(K_PINN)||'null'); } catch(_){ PN = null; }
+function pnFetch(){
+  if (pnReq) return pnReq;
+  pnReq = call({ action:'appPinNames', all:1 }, 40000).then(function(d){ PN = d.all || {}; lsSet(K_PINN, JSON.stringify(PN)); return PN; });
+  pnReq.then(function(){ pnReq=null; }, function(){ pnReq=null; });
+  return pnReq;
+}
+function quickNames(s, names){
+  if (!names.length) return showFull('這個單位還沒有人設定個人密碼：第一次請輸入首次登入密碼。');
+  $('lgFull').classList.add('hide'); $('lgQuick').classList.remove('hide');
+  if (names.indexOf(lgPick)<0) lgPick = names.length===1 ? names[0] : '';
+  $('lgQNames').setAttribute('data-k', s+'|'+JSON.stringify(names));
+  $('lgQNames').innerHTML = names.map(function(n){ return '<button type="button" data-n="'+esc(n)+'"'+(n===lgPick?' class="on"':'')+'>'+esc(n)+'</button>'; }).join('');
+}
 function selectUnit(s){
   lgSel = s; markStore(); $('lgMsg').textContent='';
   $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide');
   if (s==='admin') return showFull('');
-  $('lgFull').classList.add('hide'); $('lgQuick').classList.remove('hide');
-  $('lgQNames').innerHTML = '<div class="msg">讀取名單中…</div>';
-  var my = ++lgQSeq;
-  call({ action:'appPinNames', as:s }, 40000).then(function(d){
-    if (my!==lgQSeq) return;
-    if (!d.names.length) return showFull('這個單位還沒有人設定個人密碼：第一次請輸入首次登入密碼。');
-    if (d.names.indexOf(lgPick)<0) lgPick = d.names.length===1 ? d.names[0] : '';
-    $('lgQNames').innerHTML = d.names.map(function(n){ return '<button type="button" data-n="'+esc(n)+'"'+(n===lgPick?' class="on"':'')+'>'+esc(n)+'</button>'; }).join('');
-    if (lgPick) $('lgQPin').focus();
-  }).catch(function(e){ if (my===lgQSeq) showFull('讀不到名單（'+e.message+'），請輸入首次登入密碼。'); });
+  var had = !!PN;
+  if (had) { quickNames(s, PN[s]||[]); if (lgPick) $('lgQPin').focus(); }
+  else { $('lgFull').classList.add('hide'); $('lgQuick').classList.remove('hide'); $('lgQNames').removeAttribute('data-k'); $('lgQNames').innerHTML = '<div class="msg">讀取名單中…</div>'; }
+  pnFetch().then(function(m){
+    if (lgSel!==s || !$('lgStep2').classList.contains('hide') || !$('lgStep3').classList.contains('hide')) return;   /* 已換單位或已往下一步 → 不動 */
+    var names = m[s]||[], onQuick = !$('lgQuick').classList.contains('hide');
+    if (onQuick && $('lgQNames').getAttribute('data-k')===s+'|'+JSON.stringify(names)) return;   /* 沒變就不重畫 */
+    if (!onQuick && (!names.length || $('lgPw').value)) return;   /* 已在輸入首次登入密碼 → 不打斷 */
+    quickNames(s, names); if (!had && lgPick) $('lgQPin').focus();
+  }).catch(function(e){ if (lgSel===s && !had) showFull('讀不到名單（'+e.message+'），請輸入首次登入密碼。'); });
 }
 function showFull(msg){
   $('lgQuick').classList.add('hide'); $('lgFull').classList.remove('hide'); $('lgGo').classList.remove('hide');
