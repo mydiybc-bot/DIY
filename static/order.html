@@ -236,17 +236,21 @@ function compute(st){
   for(const k in st.addon){const q=st.addon[k];if(!q)continue;const it=byKey(k);
     add(it.b,q);manual.push(`${it.label} ×${q}：套「$349 加購餅乾」優惠`);
     addonN+=q;lines.push({n:`【$349 加購】${it.label}`,q,amt:ADDON_PRICE*q});sum+=ADDON_PRICE*q;}
-  const D=B+R+addonN;
+  // 壽星只有「已選好甜點」的才算一份（選了 69 折但還沒在菜單上指定的，那份甜點還算在一般甜點裡）
+  const Bc=st.bdChoice.slice(0,B).filter(ch=>ch&&ch.key).length;
+  const D=Bc+R+addonN;
   const comp=Math.max(0,P-D);
   if(addonN>cakeOrig)errs.push(`加購餅乾 ${addonN} 份，但原價蛋糕／塔派只有 ${cakeOrig} 份（每份限加購 1 份）`);
   if(D===0)errs.push("請至少選一份甜點");
   else if(D>P)errs.push(`${P} 位最多做 ${P} 份甜點（1 人 1 份），請減少 ${D-P} 份`);
-  else if(comp>R){
+  else if(comp>R&&!st.bdChoice.slice(0,B).some(ch=>ch&&ch.kind==="disc"&&!ch.key)){ // 壽星還在挑 69 折甜點時先不提醒陪同
     const need=Math.ceil((comp-R)/2);
     // 理由分兩種：①若壽星甜點／加購餅乾也能帶陪同就夠 → 是「壽星（加購餅乾）不能帶陪同」造成的；②否則是「每份最多 1 位陪同」
-    if(comp<=R+B+addonN){
-      const who=B&&addonN?"當日壽星和加購的餅乾":B?"當日壽星":"加購的餅乾";
-      errs.push(`👉 請再選 ${need} 份甜點：${who}不能帶陪同，同行的朋友需要自己做一份甜點`);
+    if(comp<=R+Bc+addonN){
+      const why=B&&addonN?"當日壽星陪同者不可使用陪同費，加購餅乾也不適用陪同，需製作一份甜點"
+        :B?"當日壽星陪同者，不可使用陪同費，需製作一份甜點"
+        :"加購餅乾不適用陪同，同行朋友需製作一份甜點";
+      errs.push(`👉 請再選 ${need} 份甜點：${why}`);
     }else errs.push(`👉 請再選 ${need} 份甜點：每份甜點最多 1 位陪同`);
   }
   if(comp>0){lines.push({n:"陪同費",q:comp,amt:COMP_FEE*comp});sum+=COMP_FEE*comp;add(COMP_BC,comp);}
@@ -324,6 +328,7 @@ function draw2(){
   // 菜單
   const ma=$("menuArea");ma.innerHTML="";
   const cookies=ITEMS.filter(it=>it.t==="cookie"&&avail(it));
+  const freeDisc=S.bdChoice.slice(0,S.bday).some(ch=>ch&&ch.kind==="disc"&&!ch.key);
   MENU.forEach((g,gi)=>{
     const list=ITEMS.filter(it=>it.cat===g.c&&it.t!=="bday"&&avail(it));
     if(!list.length)return;
@@ -333,7 +338,7 @@ function draw2(){
     list.forEach(it=>{
       const row=document.createElement("div");row.className="row";
       row.innerHTML=`<div class="nm">${it.label}${tags(it)}<div class="p">$${it.p}${it.t==="deco"?" 起":""}</div>${it.t==="deco"?'<div class="note">蛋糕體必選；夾餡、鮮奶油可加，價格加總</div>':""}</div>`;
-      row.appendChild(qtyCtl(S.reg[it.key]||0,!r.full||(it.t!=="deco"&&S.bdChoice.some(ch=>ch&&ch.kind==="disc"&&!ch.key)),v=>{S.reg[it.key]=v;if(it.t==="deco")S.deco.length=v;syncAddon();draw2();}));
+      row.appendChild(qtyCtl(S.reg[it.key]||0,!r.full,v=>{S.reg[it.key]=v;if(it.t==="deco")S.deco.length=v;syncAddon();draw2();}));
       c.appendChild(row);
       // 壽星 69 折：在菜單上直接標「給壽星」
       if(it.t!=="deco"){
@@ -351,15 +356,14 @@ function draw2(){
       if(it.t==="cake"||it.t==="deco"){
         const arr=S.addonBy[it.key]||(S.addonBy[it.key]=[]);
         for(let i=0;i<(S.reg[it.key]||0);i++){
+          if(!arr[i]&&(r.full||freeDisc))continue; // 人數已滿，或還有壽星沒指定 69 折甜點 → 不顯示加購
           const box=document.createElement("div");box.className="ad";
           box.innerHTML=`🍪 ${(S.reg[it.key]>1?`第 ${i+1} 份 `:"")}陪同的朋友加 <b>$349</b> 多做一份餅乾？`;
           const s=document.createElement("select");
           s.innerHTML=`<option value="">不加購</option>`+cookies.map(k=>`<option value="${k.key}">${k.label}　$349（原$${k.p}）</option>`).join("");
           s.value=arr[i]||"";
-          s.disabled=!arr[i]&&r.full;
           s.onchange=()=>{arr[i]=s.value||null;syncAddon();draw2();};
           box.appendChild(s);
-          if(s.disabled)box.insertAdjacentHTML("beforeend",'<div class="note">甜點份數已等於人數，無法再加購</div>');
           c.appendChild(box);
         }
       }
