@@ -184,8 +184,16 @@ a.lnk{color:var(--main);text-decoration:underline;word-break:break-all}
   <h1 style="margin:0 0 6px"><img src="work-app/logo.png" alt="自己做烘焙聚樂部" style="width:160px;height:auto;display:block"></h1>
   <div class="msg">自己做烘焙聚樂部・店長與體驗中心用（工作清單、費用申請）</div>
   <div class="fld"><span>你是哪裡的？</span><div class="storegrid" id="lgStores"></div></div>
+  <div id="lgQuick" class="hide">
+    <div class="fld"><span>你是誰？</span><div class="names" id="lgQNames"></div></div>
+    <div class="fld"><span>你的個人密碼（4～6 位數字）</span><input type="password" id="lgQPin" inputmode="numeric" autocomplete="current-password" maxlength="6"></div>
+    <button class="btn" id="lgQGo" style="width:100%">進入</button>
+    <div class="msg" style="text-align:center;margin-top:10px"><a href="#" id="lgToFull">第一次登入／名單上沒有我／忘記密碼</a></div>
+  </div>
+  <div id="lgFull" class="hide">
   <div class="fld"><span id="lgPwLabel">店密碼（和決策中心同一組）</span><input type="password" id="lgPw" autocomplete="current-password" inputmode="text"></div>
   <button class="btn" id="lgGo" style="width:100%">下一步</button>
+  </div>
   <div id="lgStep2" class="hide">
     <div class="fld"><span>你是誰？（名單每天從 104 班表更新）</span><div class="names" id="lgNames"></div></div>
     <div class="fld" id="lgNameBox"><span>名單上沒有你：自己填名字</span><input type="text" id="lgName" maxlength="20" autocomplete="name" placeholder="例：徐愷憶"></div>
@@ -329,14 +337,56 @@ function renderLogin(){
   var last = S.auth || null;
   if (last) { lgSel = String(last.as); $('lgName').value = last.name || ''; lgPick = last.name || ''; }
   $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide'); $('lgGo').classList.remove('hide');
+  $('lgQuick').classList.add('hide'); $('lgFull').classList.add('hide');
   markStore();
+  if (lgSel) selectUnit(lgSel);
   installBanner('instL');
 }
+/* v18.1（2026-12-01 經營者：「完成後，輸入自己的登入密碼就好，不需要輸入單位的密碼」）：
+   選單位 → 列出這個單位設好個人密碼的人 → 點名字＋個人密碼就進去；第一次／名單沒有我／忘記密碼 → 走單位密碼 */
+var lgQSeq = 0;
+function selectUnit(s){
+  lgSel = s; markStore(); $('lgMsg').textContent='';
+  $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide');
+  if (s==='admin') return showFull('');
+  $('lgFull').classList.add('hide'); $('lgQuick').classList.remove('hide');
+  $('lgQNames').innerHTML = '<div class="msg">讀取名單中…</div>';
+  var my = ++lgQSeq;
+  call({ action:'appPinNames', as:s }, 40000).then(function(d){
+    if (my!==lgQSeq) return;
+    if (!d.names.length) return showFull('這個單位還沒有人設定個人密碼：第一次請用單位密碼登入。');
+    if (d.names.indexOf(lgPick)<0) lgPick = d.names.length===1 ? d.names[0] : '';
+    $('lgQNames').innerHTML = d.names.map(function(n){ return '<button type="button" data-n="'+esc(n)+'"'+(n===lgPick?' class="on"':'')+'>'+esc(n)+'</button>'; }).join('');
+    if (lgPick) $('lgQPin').focus();
+  }).catch(function(e){ if (my===lgQSeq) showFull('讀不到名單（'+e.message+'），請用單位密碼登入。'); });
+}
+function showFull(msg){
+  $('lgQuick').classList.add('hide'); $('lgFull').classList.remove('hide'); $('lgGo').classList.remove('hide');
+  $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide');
+  $('lgMsg').textContent = msg || ''; $('lgPw').focus();
+}
+$('lgQNames').addEventListener('click', function(e){ var b=e.target.closest('[data-n]'); if(!b) return; lgPick=b.getAttribute('data-n'); [].forEach.call($('lgQNames').querySelectorAll('button'), function(x){ x.classList.toggle('on', x===b); }); $('lgQPin').focus(); });
+$('lgToFull').addEventListener('click', function(e){ e.preventDefault(); showFull('第一次登入、名單上沒有你、或忘記密碼：先輸入單位密碼，下一步會用 Email 驗證碼設定個人密碼。'); });
+function quickLogin(){
+  var pin=$('lgQPin').value.trim();
+  if (!lgPick) return $('lgMsg').textContent='請點你的名字';
+  if (!/^\d{4,6}$/.test(pin)) return $('lgMsg').textContent='個人密碼是 4～6 位數字';
+  $('lgMsg').textContent='確認中…'; $('lgQGo').disabled=true;
+  call({ action:'appPinLogin', as:lgSel, name:lgPick, pin:pin }, 60000).then(function(d){
+    lgPend = { as:String(d.as), label:d.label, hq:!!d.hq, admin:false, pw:'' }; lgName2 = d.name; $('lgQPin').value='';
+    enterWith(d.tk);
+  }).catch(function(e){
+    $('lgQPin').value=''; $('lgMsg').textContent = e.message;
+    if (e.code==='nounit' || e.code==='nopin') showFull(e.message+'（先輸入單位密碼）');
+  }).finally(function(){ $('lgQGo').disabled=false; });
+}
+$('lgQGo').addEventListener('click', quickLogin);
+$('lgQPin').addEventListener('keydown', function(e){ if (e.key==='Enter' && !e.isComposing) quickLogin(); });
 function markStore(){
   [].forEach.call($('lgStores').querySelectorAll('button'), function(b){ b.classList.toggle('on', b.getAttribute('data-s')===lgSel); });
   $('lgPwLabel').textContent = lgSel==='hq' ? '體驗中心密碼（和決策中心同一組）' : (lgSel==='dc' ? '出貨中心密碼' : (lgSel==='admin' ? '管理者密碼（看得到全部工作）' : '店密碼（和決策中心同一組）'));
 }
-$('lgStores').addEventListener('click', function(e){ var b=e.target.closest('button'); if(!b) return; lgSel=b.getAttribute('data-s'); markStore(); $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide'); $('lgGo').classList.remove('hide'); $('lgPw').focus(); });
+$('lgStores').addEventListener('click', function(e){ var b=e.target.closest('button'); if(!b) return; selectUnit(b.getAttribute('data-s')); });
 $('lgGo').addEventListener('click', doLogin);
 $('lgPw').addEventListener('keydown', function(e){ if (e.key==='Enter' && !e.isComposing) doLogin(); });
 function unitPeople(meta, as){
@@ -364,7 +414,7 @@ $('lgName').addEventListener('input', function(){ if ($('lgName').value.trim()) 
 var lgName2 = '';
 function pinBody(o){ o.as = lgPend.as; o.pw = lgPend.pw; o.name = lgName2; return o; }
 function enterWith(tk){
-  S.auth = { as:lgPend.as, label:lgPend.label, hq:lgPend.hq, admin:!!lgPend.admin, pw:lgPend.pw, name:lgName2, tk:tk||'' };
+  S.auth = { as:lgPend.as, label:lgPend.label, hq:lgPend.hq, admin:!!lgPend.admin, pw:lgPend.admin?lgPend.pw:'', name:lgName2, tk:tk||'' };   /* v18.1：一般同仁不存單位密碼，之後都用 tk */
   lsSet(K_AUTH, JSON.stringify(S.auth)); lsDel(K_CACHE); S.rows=[]; $('lgPw').value='';   /* v14：換人登入不顯示上一位的暫存清單 */
   ['lgPin','lgCode','lgNew1','lgNew2'].forEach(function(id){ $(id).value=''; });
   $('lgMsg').textContent=''; lgPend=null;
@@ -436,8 +486,8 @@ function showList(){ $('vLogin').classList.add('hide'); $('vList').classList.rem
 }
 /* 名單（104 班表＋群組）：打開時背景更新一次 */
 function loadMeta(){
-  if (!S.auth || !S.auth.pw) return Promise.resolve();
-  return call({ action:'appMeta', as:S.auth.as, pw:S.auth.pw }, 60000).then(function(d){ S.meta=d; lsSet(K_META, JSON.stringify(d)); renderList(); if (S.open) { var w=byId(S.open); if (w) renderDetail(w); } }).catch(function(e){ authFail(e); });
+  if (!S.auth || !(S.auth.pw || S.auth.tk)) return Promise.resolve();
+  return call({ action:'appMeta', as:S.auth.as, pw:S.auth.pw, tk:S.auth.tk||'' }, 60000).then(function(d){ S.meta=d; lsSet(K_META, JSON.stringify(d)); renderList(); if (S.open) { var w=byId(S.open); if (w) renderDetail(w); } }).catch(function(e){ authFail(e); });
 }
 
 /* ===== 讀資料 ===== */
@@ -540,7 +590,7 @@ function pushOK(){ return ('serviceWorker' in navigator) && ('PushManager' in wi
 function urlB64(b){ var p='='.repeat((4-b.length%4)%4), s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/')), a=new Uint8Array(s.length); for (var i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a; }
 function pushKey(){ return fetch('/api/push/key', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }).then(function(r){ return r.json(); }).then(function(j){ if (!j.ok) throw new Error(j.msg||'拿不到通知金鑰'); return j.key; }); }
 function ensureSub(force){
-  if (!pushOK() || !S.auth || !S.auth.pw || Notification.permission!=='granted') return Promise.resolve(null);
+  if (!pushOK() || !S.auth || !(S.auth.pw || S.auth.tk) || Notification.permission!=='granted') return Promise.resolve(null);
   return navigator.serviceWorker.ready.then(function(reg){
     return reg.pushManager.getSubscription().then(function(sub){
       return sub || pushKey().then(function(k){ return reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:urlB64(k) }); });
@@ -1079,7 +1129,7 @@ window.addEventListener('popstate', function(){
   if (m) { var id = decodeURIComponent(m[1]); if (byId(id)) { openWork(id, true); return; } }
   closeSheets();
 });
-document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='visible' && S.auth && S.auth.pw) load(false); });
+document.addEventListener('visibilitychange', function(){ if (document.visibilityState==='visible' && S.auth && (S.auth.pw || S.auth.tk)) load(false); });
 
 /* ===== 安裝到主畫面 ===== */
 var deferredPrompt = null;
@@ -1155,7 +1205,7 @@ function setSection(k){
 /* ===== 啟動 ===== */
 (function(){
   try { fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'ping' }), cache:'no-store' }).catch(function(){}); } catch(_){}
-  if (!S.auth || !S.auth.pw) { showLogin(); return; }
+  if (!S.auth || !(S.auth.pw || S.auth.tk)) { showLogin(); return; }
   if (!S.auth.admin && !S.auth.tk) {   /* v18：還沒有個人密碼的舊登入 → 回登入頁設定（保留單位與名字） */
     var keep = { as:S.auth.as, name:S.auth.name }; lsDel(K_AUTH); S.auth = keep; showLogin(); S.auth = null;
     $('lgMsg').textContent = '登入方式更新了：每個人要有自己的個人密碼。請重新登入，第一次會寄驗證碼到你的 Email 設定密碼。';

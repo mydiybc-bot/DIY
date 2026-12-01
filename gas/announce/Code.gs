@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v18';   // 2026-12-01 v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v18.1';   // 2026-12-01 v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1212,6 +1212,11 @@ var SCHED_SS_ID = '19X3cqX70aWNTc6KFTP5jushG5S06xNicYV1ulDXl-hM';   /* 排班分
 /* 身分：p.as＝'hq'｜'dc'｜店號 1～12；p.pw＝密碼。只驗選的那一種 */
 function appWho_(p) {
   var as = String(p.as == null ? '' : p.as).trim();
+  if (as !== 'admin' && !String(p.pw || '').trim() && String(p.tk || '')) {   /* v18.1：沒帶單位密碼 → 用登入憑證（綁單位）代替 */
+    var T = pinTkParse_(p), k = pinUnitKey_(as);
+    if (!T.as || T.as !== k) throw fail_('請重新登入', 'auth');
+    return pinUnitWho_(k);
+  }
   function chk(dash, label) { try { auth_(p.pw, dash); } catch (e) { Utilities.sleep(600); throw fail_(errMsg_(e).replace(/^密碼不對/, label + '密碼不對').replace('請輸入密碼', '請輸入' + label + '密碼'), 'auth'); } }
   if (as === 'admin') { chk(DASH_WADMIN, '管理者'); return { key: 'admin', label: '管理者', hq: true, admin: true }; }   /* v14 */
   if (as === 'hq') { chk(DASH_HQ, '體驗中心'); return { key: 'hq', label: '體驗中心', hq: true }; }
@@ -1848,10 +1853,10 @@ function mailAuthOnce() { return MailApp.getRemainingDailyQuota() + '｜' + mail
  *   appName_ 對一般登入只認 tk 裡的名字；管理者登入（as＝admin，管理者密碼）照舊。
  *   管理者可重設某人的密碼（appPinReset）→ 那人下次要重新收驗證碼設密碼。
  * --------------------------------------------------------------------- */
-TABS.dim_app_pin = ['name', 'hash', 'salt', 'ver', 'updated_at', 'updated_by'];
-var PIN_TK_DAYS = 90, PIN_FAIL_MAX = 5, PIN_LOCK_SEC = 900, PIN_CODE_SEC = 600, PIN_CODE_GAP = 60, PIN_CODE_DAY = 5, PIN_HASH_N = 300;
-ACTIONS.appPinState = appPinState_; ACTIONS.appPinCode = appPinCode_; ACTIONS.appPinSet = appPinSet_; ACTIONS.appPinLogin = appPinLogin_; ACTIONS.appPinReset = appPinReset_;
-['appPinState', 'appPinCode', 'appPinSet', 'appPinLogin', 'appPinReset'].forEach(function (a) { OPEN[a] = 1; });   /* 自己驗單位密碼 */
+TABS.dim_app_pin = ['name', 'hash', 'salt', 'ver', 'updated_at', 'updated_by', 'units'];   /* units＝驗過單位密碼的單位（逗號分開），這些單位之後只要個人密碼就能登入 */
+var PIN_HARD_MAX = 10, PIN_TK_DAYS = 90, PIN_FAIL_MAX = 5, PIN_LOCK_SEC = 900, PIN_CODE_SEC = 600, PIN_CODE_GAP = 60, PIN_CODE_DAY = 5, PIN_HASH_N = 300;
+ACTIONS.appPinState = appPinState_; ACTIONS.appPinCode = appPinCode_; ACTIONS.appPinSet = appPinSet_; ACTIONS.appPinLogin = appPinLogin_; ACTIONS.appPinReset = appPinReset_; ACTIONS.appPinNames = appPinNames_;
+['appPinState', 'appPinCode', 'appPinSet', 'appPinLogin', 'appPinReset', 'appPinNames'].forEach(function (a) { OPEN[a] = 1; });   /* 自己驗單位密碼 */
 ['appPinCode', 'appPinSet', 'appPinReset'].forEach(function (a) { WRITES[a] = 1; });
 
 function pinSecret_() {
@@ -1876,11 +1881,13 @@ function pinVers_() {
   try { c.put('pin:vers', JSON.stringify(m), 600); } catch (e) { }
   return m;
 }
-function pinTk_(name, ver) {
-  var exp = Date.now() + PIN_TK_DAYS * 86400000, body = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify([name, String(ver), exp])).getBytes());
+function pinTk_(name, ver, as) {
+  var exp = Date.now() + PIN_TK_DAYS * 86400000, body = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify([name, String(ver), exp, String(as || '')])).getBytes());
   return body + '.' + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, pinSecret_())).replace(/=+$/, '');
 }
-function pinTkName_(p) {
+function pinTkName_(p) { return pinTkParse_(p).name; }
+/* v18.1：驗 tk → { name, as }（as＝簽發時驗過的單位；v18 舊憑證沒有 as） */
+function pinTkParse_(p) {
   var tk = String(p.tk || ''), i = tk.indexOf('.');
   function bad(m) { return fail_(m || '請重新登入（要輸入你的個人密碼）', 'auth'); }
   if (i < 1) throw bad();
@@ -1889,8 +1896,23 @@ function pinTkName_(p) {
   var a; try { a = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString()); } catch (e) { throw bad(); }
   if (!a || !a[0] || Number(a[2]) < Date.now()) throw bad('登入已過期，請重新登入');
   if (pinVers_()[a[0]] !== String(a[1])) throw bad('個人密碼已更改或被重設，請重新登入');
-  return String(a[0]);
+  return { name: String(a[0]), as: String(a[3] || '') };
 }
+/* v18.1：單位代號（hq／dc／店號字串），跟 appWho_ 的 key 一樣 */
+function pinUnitKey_(as) {
+  as = String(as == null ? '' : as).trim();
+  if (as === 'hq' || as === 'dc') return as;
+  if (as === 'admin') throw fail_('管理者要用管理者密碼登入', 'invalid');
+  return String(storeOf_(as).id);
+}
+function pinUnitWho_(k) {
+  if (k === 'hq') return { key: 'hq', label: '體驗中心', hq: true };
+  if (k === 'dc') return { key: 'dc', label: '出貨中心', hq: false };
+  var st = storeOf_(k); return { key: String(st.id), label: st.id + '號店', short: st.short, hq: false };
+}
+function pinUnits_(r) { return String((r && r.units) || '').split(',').filter(String); }
+/* dim_app_pin 第 7 欄 units（v18.1 加）：舊分頁沒有表頭就補上 */
+function pinUnitsCol_(t) { var c = t.sh.getRange(1, 7); if (String(c.getValue()).trim() !== 'units') { if (String(c.getValue()).trim()) throw fail_('dim_app_pin 第 7 欄表頭不是 units，停止寫入', 'setup'); c.setValue('units').setFontWeight('bold').setBackground('#FFF3E0'); } }
 function pinMask_(em) { var m = String(em).match(/^(.)(.*)(@.*)$/); return m ? m[1] + (m[2].length > 2 ? m[2].slice(0, 1) + '***' : '***') + m[3] : '***'; }
 /* 驗單位密碼＋名字要在 Email 名單（管理者登入不用個人密碼） */
 function pinWho_(p) {
@@ -1935,24 +1957,48 @@ function appPinSet_(p) {
   }
   c.remove('pc:' + k);
   var R = pinRow_(x.name), t = R.t, salt = Utilities.getUuid(), ver = String((Number(R.row && R.row.ver) || 0) + 1);
-  var obj = { name: x.name, hash: pinHash_(pin, salt), salt: salt, ver: ver, updated_at: now_(), updated_by: x.name + '（' + x.w.label + '，Email 驗證）' };
+  pinUnitsCol_(t);
+  var U = pinUnits_(R.row); if (U.indexOf(x.w.key) < 0) U.push(x.w.key);
+  var obj = { name: x.name, hash: pinHash_(pin, salt), salt: salt, ver: ver, updated_at: now_(), updated_by: x.name + '（' + x.w.label + '，Email 驗證）', units: U.join(',') };
   put_(t, R.row ? R.row._row : nextRow_(t), obj);
-  c.remove('pin:vers'); c.remove('pf:' + k); c.remove('pl:' + k);
-  return { id: x.name, data: { name: x.name, tk: pinTk_(x.name, ver) }, msg: '設定個人密碼：' + x.name + '（第 ' + ver + ' 版）' };
+  c.remove('pin:vers'); c.remove('pf:' + k); c.remove('pl:' + k); PropertiesService.getScriptProperties().deleteProperty('PFT|' + k);
+  return { id: x.name, data: { name: x.name, tk: pinTk_(x.name, ver, x.w.key), as: x.w.key, label: x.w.label, hq: !!x.w.hq }, msg: '設定個人密碼：' + x.name + '（第 ' + ver + ' 版）' };
 }
+/* v18.1：有帶單位密碼（第一次在這個單位用）→ 驗單位密碼並把單位記進 units；沒帶 → 只能登入 units 裡的單位 */
 function appPinLogin_(p) {
-  var x = pinWho_(p), c = CacheService.getScriptCache(), k = pinKey_(x.name);
+  var withPw = !!String(p.pw || '').trim(), x;
+  if (withPw) x = pinWho_(p);
+  else {
+    var k0 = pinUnitKey_(p.as), nm = cleanTxt_(p.name, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim().slice(0, APP_NAME_MAX);
+    if (!nm) throw fail_('請點你的名字', 'invalid');
+    x = { w: pinUnitWho_(k0), name: nm };
+  }
+  var c = CacheService.getScriptCache(), k = pinKey_(x.name), pr = PropertiesService.getScriptProperties();
+  if (Number(pr.getProperty('PFT|' + k) || 0) >= PIN_HARD_MAX) throw fail_('密碼錯太多次，已停用；請按「第一次登入／忘記密碼」用 Email 驗證碼重設', 'pinlock');
   if (c.get('pl:' + k)) throw fail_('密碼錯太多次，已鎖 15 分鐘；忘記密碼請按「忘記密碼」', 'pinlock');
-  var r = pinRow_(x.name).row;
+  var R = pinRow_(x.name), r = R.row;
   if (!r || !r.hash) throw fail_('你還沒設定個人密碼', 'nopin');
+  if (!withPw && pinUnits_(r).indexOf(x.w.key) < 0) throw fail_('你在「' + x.w.label + '」還沒用單位密碼登入過，請按「第一次登入」', 'nounit');
   if (!pinEq_(pinHash_(String(p.pin || ''), r.salt), r.hash)) {
-    var n = Number(c.get('pf:' + k) || 0) + 1; Utilities.sleep(800);
+    var n = Number(c.get('pf:' + k) || 0) + 1, tot = Number(pr.getProperty('PFT|' + k) || 0) + 1; Utilities.sleep(800);
+    pr.setProperty('PFT|' + k, String(tot));
+    if (tot >= PIN_HARD_MAX) { log_('訪客', 'appPinLogin', x.name, false, '個人密碼累計連錯 ' + PIN_HARD_MAX + ' 次，停用到 Email 重設'); throw fail_('密碼錯太多次，已停用；請按「第一次登入／忘記密碼」用 Email 驗證碼重設', 'pinlock'); }
     if (n >= PIN_FAIL_MAX) { c.remove('pf:' + k); c.put('pl:' + k, '1', PIN_LOCK_SEC); log_('訪客', 'appPinLogin', x.name, false, '個人密碼連錯 ' + PIN_FAIL_MAX + ' 次，鎖 15 分鐘'); throw fail_('密碼錯太多次，已鎖 15 分鐘；忘記密碼請按「忘記密碼」', 'pinlock'); }
     c.put('pf:' + k, String(n), PIN_LOCK_SEC);
     throw fail_('個人密碼不對（還可以試 ' + (PIN_FAIL_MAX - n) + ' 次）', 'pin');
   }
-  c.remove('pf:' + k);
-  return { data: { name: x.name, tk: pinTk_(x.name, String(r.ver || '1')) } };
+  c.remove('pf:' + k); pr.deleteProperty('PFT|' + k);
+  if (withPw && pinUnits_(r).indexOf(x.w.key) < 0) {   /* 第一次在這個單位用 → 記下來（要鎖） */
+    var lk = LockService.getScriptLock(); lk.waitLock(15000);
+    try { var R2 = pinRow_(x.name); pinUnitsCol_(R2.t); var U = pinUnits_(R2.row); U.push(x.w.key); put_(R2.t, R2.row._row, { units: U.join(',') }); } finally { lk.releaseLock(); }
+  }
+  return { data: { name: x.name, tk: pinTk_(x.name, String(r.ver || '1'), x.w.key), as: x.w.key, label: x.w.label, hq: !!x.w.hq } };
+}
+/* v18.1：登入頁「你是誰」：這個單位設好個人密碼的人（只回名字，不用密碼） */
+function appPinNames_(p) {
+  var k = pinUnitKey_(p.as);
+  var names = appSheet_('dim_app_pin').rows.filter(function (r) { return r.name && r.hash && pinUnits_(r).indexOf(k) >= 0; }).map(function (r) { return r.name; });
+  return { data: { as: k, label: pinUnitWho_(k).label, names: names } };
 }
 /* 管理者重設某人的個人密碼（清掉雜湊、版本 +1 → 那人所有手機登出，下次要收驗證碼重設） */
 function appPinReset_(p) {
