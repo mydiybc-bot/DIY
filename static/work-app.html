@@ -188,7 +188,26 @@ textarea{min-height:96px;resize:vertical}
   <div id="lgStep2" class="hide">
     <div class="fld"><span>你是誰？（名單每天從 104 班表更新）</span><div class="names" id="lgNames"></div></div>
     <div class="fld" id="lgNameBox"><span>名單上沒有你：自己填名字</span><input type="text" id="lgName" maxlength="20" autocomplete="name" placeholder="例：徐愷憶"></div>
-    <button class="btn" id="lgOk" style="width:100%">進入</button>
+    <button class="btn" id="lgOk" style="width:100%">下一步</button>
+  </div>
+  <div id="lgStep3" class="hide">
+    <div class="msg" id="lgWho" style="font-weight:700;color:var(--main-dark)"></div>
+    <div id="lgPinBox" class="hide">
+      <div class="fld"><span>你的個人密碼（4～6 位數字）</span><input type="password" id="lgPin" inputmode="numeric" autocomplete="current-password" maxlength="6"></div>
+      <button class="btn" id="lgPinGo" style="width:100%">進入</button>
+      <div class="msg" style="text-align:center;margin-top:10px"><a href="#" id="lgForgot">忘記密碼？用 Email 重設</a></div>
+    </div>
+    <div id="lgSetBox" class="hide">
+      <div class="msg" id="lgSetTip"></div>
+      <button class="btn sec2" id="lgSend" style="width:100%">寄驗證碼到我的 Email</button>
+      <div id="lgSetFlds" class="hide">
+        <div class="fld"><span>Email 裡的 6 位數驗證碼</span><input type="text" id="lgCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+        <div class="fld"><span>設定你的個人密碼（4～6 位數字，不要用 1234、1111 這種）</span><input type="password" id="lgNew1" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
+        <div class="fld"><span>再輸入一次</span><input type="password" id="lgNew2" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
+        <button class="btn" id="lgSetGo" style="width:100%">設定並進入</button>
+      </div>
+    </div>
+    <div class="msg" style="text-align:center;margin-top:10px"><a href="#" id="lgBack">⬅ 換人／換單位</a></div>
   </div>
   <div class="msg err" id="lgMsg"></div>
   <div id="instL"></div>
@@ -301,7 +320,7 @@ function renderLogin(){
   $('lgStores').innerHTML = h;
   var last = S.auth || null;
   if (last) { lgSel = String(last.as); $('lgName').value = last.name || ''; lgPick = last.name || ''; }
-  $('lgStep2').classList.add('hide'); $('lgGo').classList.remove('hide');
+  $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide'); $('lgGo').classList.remove('hide');
   markStore();
   installBanner('instL');
 }
@@ -309,7 +328,7 @@ function markStore(){
   [].forEach.call($('lgStores').querySelectorAll('button'), function(b){ b.classList.toggle('on', b.getAttribute('data-s')===lgSel); });
   $('lgPwLabel').textContent = lgSel==='hq' ? '體驗中心密碼（和決策中心同一組）' : (lgSel==='dc' ? '出貨中心密碼' : (lgSel==='admin' ? '管理者密碼（看得到全部工作）' : '店密碼（和決策中心同一組）'));
 }
-$('lgStores').addEventListener('click', function(e){ var b=e.target.closest('button'); if(!b) return; lgSel=b.getAttribute('data-s'); markStore(); $('lgStep2').classList.add('hide'); $('lgGo').classList.remove('hide'); $('lgPw').focus(); });
+$('lgStores').addEventListener('click', function(e){ var b=e.target.closest('button'); if(!b) return; lgSel=b.getAttribute('data-s'); markStore(); $('lgStep2').classList.add('hide'); $('lgStep3').classList.add('hide'); $('lgGo').classList.remove('hide'); $('lgPw').focus(); });
 $('lgGo').addEventListener('click', doLogin);
 $('lgPw').addEventListener('keydown', function(e){ if (e.key==='Enter' && !e.isComposing) doLogin(); });
 function unitPeople(meta, as){
@@ -333,14 +352,63 @@ function doLogin(){
 }
 $('lgNames').addEventListener('click', function(e){ var b=e.target.closest('[data-n]'); if(!b) return; lgPick=b.getAttribute('data-n'); $('lgName').value=''; [].forEach.call($('lgNames').querySelectorAll('button'), function(x){ x.classList.toggle('on', x===b); }); });
 $('lgName').addEventListener('input', function(){ if ($('lgName').value.trim()) { lgPick=''; [].forEach.call($('lgNames').querySelectorAll('button'), function(x){ x.classList.remove('on'); }); } });
+/* v18（2026-12-01）：選完名字 → 個人密碼（第一次／忘記：Email 驗證碼設定）→ 拿登入憑證 tk。管理者登入照舊不用個人密碼 */
+var lgName2 = '';
+function pinBody(o){ o.as = lgPend.as; o.pw = lgPend.pw; o.name = lgName2; return o; }
+function enterWith(tk){
+  S.auth = { as:lgPend.as, label:lgPend.label, hq:lgPend.hq, admin:!!lgPend.admin, pw:lgPend.pw, name:lgName2, tk:tk||'' };
+  lsSet(K_AUTH, JSON.stringify(S.auth)); lsDel(K_CACHE); S.rows=[]; $('lgPw').value='';   /* v14：換人登入不顯示上一位的暫存清單 */
+  ['lgPin','lgCode','lgNew1','lgNew2'].forEach(function(id){ $(id).value=''; });
+  $('lgMsg').textContent=''; lgPend=null;
+  showList(); load(true);
+}
+function showSet(tip){
+  $('lgPinBox').classList.add('hide'); $('lgSetBox').classList.remove('hide');
+  $('lgSetTip').textContent = tip; $('lgSetFlds').classList.add('hide'); $('lgSend').classList.remove('hide'); $('lgSend').disabled=false;
+}
 $('lgOk').addEventListener('click', function(){
   var name = ($('lgName').value.replace(/\s+/g,' ').trim() || lgPick || '').slice(0,20);
   if (!lgPend) return;
   if (!name) return $('lgMsg').textContent='請點你的名字，或在下面填名字';
-  S.auth = { as:lgPend.as, label:lgPend.label, hq:lgPend.hq, admin:!!lgPend.admin, pw:lgPend.pw, name:name };
-  lsSet(K_AUTH, JSON.stringify(S.auth)); lsDel(K_CACHE); S.rows=[]; $('lgPw').value='';   /* v14：換人登入不顯示上一位的暫存清單 */
-   $('lgMsg').textContent=''; lgPend=null;
-  showList(); load(true);
+  lgName2 = name;
+  if (lgPend.admin) return enterWith('');
+  $('lgMsg').textContent='確認中…'; $('lgOk').disabled=true;
+  call(pinBody({ action:'appPinState' }), 60000).then(function(d){
+    lgName2 = d.name; lgPend.email = d.email;
+    $('lgStep2').classList.add('hide'); $('lgStep3').classList.remove('hide'); $('lgMsg').textContent='';
+    $('lgWho').textContent = '👤 '+d.name+'（'+lgPend.label+'）';
+    if (d.has) { $('lgSetBox').classList.add('hide'); $('lgPinBox').classList.remove('hide'); $('lgPin').focus(); }
+    else showSet('第一次登入：先寄驗證碼到你的 Email（'+d.email+'），再設定你自己的密碼。之後這支手機會記住 90 天。');
+  }).catch(function(e){ $('lgMsg').textContent = e.message; }).finally(function(){ $('lgOk').disabled=false; });
+});
+function pinLogin(){
+  var pin = $('lgPin').value.trim();
+  if (!/^\d{4,6}$/.test(pin)) return $('lgMsg').textContent='個人密碼是 4～6 位數字';
+  $('lgMsg').textContent='確認中…'; $('lgPinGo').disabled=true;
+  call(pinBody({ action:'appPinLogin', pin:pin }), 60000).then(function(d){ enterWith(d.tk); })
+  .catch(function(e){ $('lgMsg').textContent = e.message; $('lgPin').value=''; if (e.code==='nopin') showSet('你的密碼已被重設：請寄驗證碼到 Email（'+(lgPend.email||'')+'）重新設定。'); })
+  .finally(function(){ $('lgPinGo').disabled=false; });
+}
+$('lgPinGo').addEventListener('click', pinLogin);
+$('lgPin').addEventListener('keydown', function(e){ if (e.key==='Enter' && !e.isComposing) pinLogin(); });
+$('lgForgot').addEventListener('click', function(e){ e.preventDefault(); $('lgMsg').textContent=''; showSet('忘記密碼：寄驗證碼到你的 Email（'+(lgPend&&lgPend.email||'')+'），再設定新密碼。舊密碼登入的其他手機會被登出。'); });
+$('lgBack').addEventListener('click', function(e){ e.preventDefault(); $('lgMsg').textContent=''; renderLogin(); });
+$('lgSend').addEventListener('click', function(){
+  $('lgMsg').textContent='寄送中…'; $('lgSend').disabled=true;
+  call(pinBody({ action:'appPinCode' }), 60000).then(function(d){
+    $('lgMsg').textContent=''; $('lgSetTip').textContent='驗證碼已寄到 '+d.email+'（10 分鐘內有效；沒看到請找一下垃圾郵件）。';
+    $('lgSetFlds').classList.remove('hide'); $('lgSend').textContent='重寄驗證碼'; $('lgCode').focus();
+    setTimeout(function(){ $('lgSend').disabled=false; }, 60000);
+  }).catch(function(e){ $('lgMsg').textContent = e.message; $('lgSend').disabled=false; });
+});
+$('lgSetGo').addEventListener('click', function(){
+  var code=$('lgCode').value.replace(/\D/g,''), a=$('lgNew1').value.trim(), b=$('lgNew2').value.trim();
+  if (code.length!==6) return $('lgMsg').textContent='請輸入 Email 裡的 6 位數驗證碼';
+  if (!/^\d{4,6}$/.test(a)) return $('lgMsg').textContent='個人密碼要 4～6 位數字';
+  if (a!==b) return $('lgMsg').textContent='兩次輸入的密碼不一樣';
+  $('lgMsg').textContent='設定中…'; $('lgSetGo').disabled=true;
+  call(pinBody({ action:'appPinSet', code:code, pin:a }), 60000).then(function(d){ toast('個人密碼設定好了', 3000); enterWith(d.tk); })
+  .catch(function(e){ $('lgMsg').textContent = e.message; }).finally(function(){ $('lgSetGo').disabled=false; });
 });
 function logout(){
   if (!confirm('要登出嗎？（這支手機也會停止收通知）')) return;
@@ -349,7 +417,7 @@ function logout(){
   lsDel(K_AUTH); S.auth = keep; showLogin(); S.auth = null; updateBadge();
 }
 function authFail(e){
-  if (e && e.code==='auth') { toast('密碼可能已更換，請重新登入', 3500); var keep=S.auth; lsDel(K_AUTH); S.auth=keep?{as:keep.as,name:keep.name}:null; showLogin(); S.auth=null; return true; }
+  if (e && e.code==='auth') { toast(e.message || '請重新登入', 4000); var keep=S.auth; lsDel(K_AUTH); S.auth=keep?{as:keep.as,name:keep.name}:null; showLogin(); S.auth=null; return true; }
   return false;
 }
 function showLogin(){ closeSheets(); $('vList').classList.add('hide'); $('vLogin').classList.remove('hide'); renderLogin(); }
@@ -732,7 +800,7 @@ function doSend(q){
 function retryReply(lid){ var w = byId(S.open); if (!w) return; var q = (w.pend||[]).filter(function(x){ return x.lid===lid; })[0]; if (!q) return; q.fail=''; renderDetail(w); queueReply(q); }
 function dropReply(lid){ var w = byId(S.open); if (!w) return; var q = (w.pend||[]).filter(function(x){ return x.lid===lid; })[0]; if (!q) return;
   if (!$('rText').value.trim()) $('rText').value = q.text; S.files = S.files.concat(q.files); w.pend = w.pend.filter(function(x){ return x.lid!==lid; }); renderDetail(w); }
-function authBody(o){ o.as = S.auth.as; o.pw = S.auth.pw; o.name = S.auth.name; o.rq = rq(); return o; }
+function authBody(o){ o.as = S.auth.as; o.pw = S.auth.pw; o.name = S.auth.name; o.tk = S.auth.tk || ''; o.rq = rq(); return o; }
 function quickSave(w, prog){
   if (prog==='已完成' && !confirm('把「'+w.item+'」標成已完成？')) return;
   call(authBody({ action:'appWorkSave', work:{ work_id:w.work_id, item:w.item, due_date:w.due_date, importance:w.importance, progress:prog, base_updated:w.updated_at } }))
@@ -959,8 +1027,20 @@ function openAdmin(){
     '<div class="btns"><button class="btn" id="aSave">儲存</button></div><div class="msg err" id="aMsg"></div>'+
     '<h3>🏪 門市名單（104 班表，'+esc((m.months||[]).join('、'))+'）</h3>'+
     STORES.map(function(s){ var l=(m.stores&&m.stores[s[0]])||[]; return '<div class="card" style="margin:6px 0;padding:8px 12px"><b>'+s[0]+'號店 '+esc(s[1])+'</b>（'+l.length+' 人）<div class="msg" style="margin:2px 0 0">'+esc(l.map(function(x){ return x.name+(x.role&&/資深|店長/.test(x.role)?'★':''); }).join('、'))+'</div></div>'; }).join('')+
-    '<div class="msg">★＝資深體驗管理師。名單最後更新：'+esc(m.rosterAt||'')+'（每 6 小時重讀一次）</div><div style="height:30px"></div>';
+    '<div class="msg">★＝資深體驗管理師。名單最後更新：'+esc(m.rosterAt||'')+'（每 6 小時重讀一次）</div>'+
+    (isAdmin() ? '<h3>🔑 重設同仁的個人密碼</h3><div class="msg">同仁忘記密碼可以自己按「忘記密碼」收 Email 重設；收不到信時才用這裡。重設後他的手機都會登出，下次登入要收驗證碼重新設定。</div>'+
+      '<input type="text" id="aPinName" maxlength="20" placeholder="同仁全名，例：張薏"><div class="btns"><button class="btn danger" id="aPinReset">重設這個人的密碼</button></div><div class="msg err" id="aPinMsg"></div>' : '')+
+    '<div style="height:30px"></div>';
   $('aBody').innerHTML = h;
+  if (isAdmin()) $('aPinReset').onclick = function(){
+    var nm = $('aPinName').value.replace(/\s+/g,' ').trim(), msg=$('aPinMsg');
+    if (!nm) { msg.textContent='請填同仁全名'; return; }
+    if (!confirm('要重設「'+nm+'」的個人密碼嗎？')) return;
+    if (!confirm('再確認一次：「'+nm+'」所有手機會被登出，要收 Email 驗證碼重新設定密碼。確定重設？')) return;
+    msg.textContent='重設中…'; $('aPinReset').disabled=true;
+    call(authBody({ action:'appPinReset', target:nm }), 60000).then(function(d){ msg.textContent='✅ 已重設「'+d.name+'」的個人密碼'; $('aPinName').value=''; })
+    .catch(function(e){ if (!authFail(e)) msg.textContent='沒有成功：'+e.message; }).finally(function(){ $('aPinReset').disabled=false; });
+  };
   $('vAdmin').classList.add('on'); $('vAdmin').scrollTop=0;
   history.pushState({ v:'a' }, '', '#admin');
   $('aSave').onclick = saveAdmin;
@@ -1068,6 +1148,11 @@ function setSection(k){
 (function(){
   try { fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ action:'ping' }), cache:'no-store' }).catch(function(){}); } catch(_){}
   if (!S.auth || !S.auth.pw) { showLogin(); return; }
+  if (!S.auth.admin && !S.auth.tk) {   /* v18：還沒有個人密碼的舊登入 → 回登入頁設定（保留單位與名字） */
+    var keep = { as:S.auth.as, name:S.auth.name }; lsDel(K_AUTH); S.auth = keep; showLogin(); S.auth = null;
+    $('lgMsg').textContent = '登入方式更新了：每個人要有自己的個人密碼。請重新登入，第一次會寄驗證碼到你的 Email 設定密碼。';
+    return;
+  }
   showList();
   var m = String(location.hash).match(/^#w=(.+)$/), deep = m ? decodeURIComponent(m[1]) : '';
   setSection(deep ? 'work' : (/^#fee$/.test(location.hash) ? 'fee' : (lsGet(K_SEC) || 'work')));
