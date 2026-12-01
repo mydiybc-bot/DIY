@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v18.2';   // 2026-12-01 v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v18.3';   // 2026-12-01 v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1219,10 +1219,11 @@ function appWho_(p) {
   }
   function chk(dash, label) { try { auth_(p.pw, dash); } catch (e) { Utilities.sleep(600); throw fail_(errMsg_(e).replace(/^密碼不對/, label + '密碼不對').replace('請輸入密碼', '請輸入' + label + '密碼'), 'auth'); } }
   if (as === 'admin') { chk(DASH_WADMIN, '管理者'); return { key: 'admin', label: '管理者', hq: true, admin: true }; }   /* v14 */
+  if (p.first && (as === 'hq' || as === 'dc')) { chk(DASH_APPFIRST, '首次登入'); return as === 'hq' ? { key: 'hq', label: '體驗中心', hq: true, first: true } : { key: 'dc', label: '出貨中心', hq: false, first: true }; }   /* v18.3 */
   if (as === 'hq') { chk(DASH_HQ, '體驗中心'); return { key: 'hq', label: '體驗中心', hq: true }; }
   if (as === 'dc') { chk('purchase_dc', '出貨中心'); return { key: 'dc', label: '出貨中心', hq: false }; }
   var st = storeOf_(as);
-  if (p.first) { chk(DASH_APPFIRST, '首次登入'); return { key: String(st.id), label: st.id + '號店', short: st.short, hq: false }; }   /* v18.2 */
+  if (p.first) { chk(DASH_APPFIRST, '首次登入'); return { key: String(st.id), label: st.id + '號店', short: st.short, hq: false, first: true }; }   /* v18.2 */
   chk('store_' + st.id, '店');
   return { key: String(st.id), label: st.id + '號店', short: st.short, hq: false };
 }
@@ -1899,6 +1900,11 @@ function pinTkParse_(p) {
   if (pinVers_()[a[0]] !== String(a[1])) throw bad('個人密碼已更改或被重設，請重新登入');
   return { name: String(a[0]), as: String(a[3] || '') };
 }
+/* v18.3：名字在不在這個單位的名單（用首次登入共用密碼時才檢查） */
+function pinInUnit_(name, key) {
+  var m = appMetaData_(), L = (key === 'hq' || key === 'dc') ? (m.staff[key] || []) : ((m.stores || {})[key] || []);
+  return L.some(function (x) { return String(x.name || '').trim() === name; });
+}
 /* v18.1：單位代號（hq／dc／店號字串），跟 appWho_ 的 key 一樣 */
 function pinUnitKey_(as) {
   as = String(as == null ? '' : as).trim();
@@ -1920,6 +1926,7 @@ function pinWho_(p) {
   var w = appWho_(p); if (w.admin) throw fail_('管理者登入不用個人密碼', 'invalid');
   var name = cleanTxt_(p.name, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim().slice(0, APP_NAME_MAX);
   if (!name) throw fail_('請點你的名字', 'invalid');
+  if (w.first && !pinInUnit_(name, w.key)) throw fail_('「' + name + '」不在' + w.label + '的名單上（門市名單來自 104 班表；體驗中心／出貨中心名單由體驗中心在 App ⚙︎ 維護）。請選你自己的單位，或請體驗中心把你加進名單', 'notinunit');   /* v18.3 */
   var em = mailBook_()[name];
   if (!em) throw fail_('「' + name + '」不在員工 Email 名單（或名字不一致），沒辦法設個人密碼。請找體驗中心在 dim_app_email 加上你的名字和 Email', 'noemail');
   return { w: w, name: name, em: em };
