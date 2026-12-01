@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v17.2';   // 2026-12-01 v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v18';   // 2026-12-01 v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1221,6 +1221,7 @@ function appWho_(p) {
   return { key: String(st.id), label: st.id + '號店', short: st.short, hq: false };
 }
 function appName_(p) {
+  if (String(p.as || '').trim() !== 'admin') return pinTkName_(p);   /* v18：一般登入的名字只認個人密碼換來的登入憑證，不認前端自己帶的 name */
   var n = cleanTxt_(p.name, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim();
   if (!n) throw fail_('請填你的名字', 'invalid');
   return n.slice(0, APP_NAME_MAX);
@@ -1836,3 +1837,132 @@ function appMailTest_(p) {
 }
 /* 編輯器手動執行一次：觸發 Google「允許寄信」授權（v13 新增寄信權限） */
 function mailAuthOnce() { return MailApp.getRemainingDailyQuota() + '｜' + mailSelf_(); }
+
+/* ---------------------------------------------------------------------
+ * v18（2026-12-01，經營者：「每個人進來後，在選擇單位和填入姓名後，應該要有自己的密碼…選擇其他人登入，就可以看到別人的工作清單」→「照 A 做」）個人密碼
+ *   登入：選單位＋單位密碼（照舊）→ 選名字 → 輸入個人密碼（4～6 位數字）→ 拿到登入憑證 tk（90 天，存在這支手機）。
+ *   第一次（或忘記）：寄 6 位數驗證碼到本人 Email（dim_app_email），輸入驗證碼＋設新密碼。驗證碼 10 分鐘有效、錯 5 次作廢、
+ *     同一人 60 秒內不重寄、一天最多 5 封。名字要在 dim_app_email（有 Email）才能設密碼。
+ *   密碼只存雜湊（加鹽、重複 300 次 SHA-256）；連錯 5 次鎖 15 分鐘。
+ *   tk＝名字＋版本＋到期日，用指令碼屬性 PIN_SECRET 簽章；改密碼／重設 → 版本 +1，舊手機的 tk 全部失效。
+ *   appName_ 對一般登入只認 tk 裡的名字；管理者登入（as＝admin，管理者密碼）照舊。
+ *   管理者可重設某人的密碼（appPinReset）→ 那人下次要重新收驗證碼設密碼。
+ * --------------------------------------------------------------------- */
+TABS.dim_app_pin = ['name', 'hash', 'salt', 'ver', 'updated_at', 'updated_by'];
+var PIN_TK_DAYS = 90, PIN_FAIL_MAX = 5, PIN_LOCK_SEC = 900, PIN_CODE_SEC = 600, PIN_CODE_GAP = 60, PIN_CODE_DAY = 5, PIN_HASH_N = 300;
+ACTIONS.appPinState = appPinState_; ACTIONS.appPinCode = appPinCode_; ACTIONS.appPinSet = appPinSet_; ACTIONS.appPinLogin = appPinLogin_; ACTIONS.appPinReset = appPinReset_;
+['appPinState', 'appPinCode', 'appPinSet', 'appPinLogin', 'appPinReset'].forEach(function (a) { OPEN[a] = 1; });   /* 自己驗單位密碼 */
+['appPinCode', 'appPinSet', 'appPinReset'].forEach(function (a) { WRITES[a] = 1; });
+
+function pinSecret_() {
+  var pr = PropertiesService.getScriptProperties(), s = pr.getProperty('PIN_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); pr.setProperty('PIN_SECRET', s); }
+  return s;
+}
+function pinHex_(b) { return b.map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join(''); }
+function pinHash_(pin, salt) {
+  var h = salt + '|' + pin;
+  for (var i = 0; i < PIN_HASH_N; i++) h = pinHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + '|' + salt, Utilities.Charset.UTF_8));
+  return h;
+}
+function pinEq_(a, b) { a = String(a); b = String(b); if (a.length !== b.length) return false; var d = 0; for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+function pinKey_(name) { return Utilities.base64EncodeWebSafe(Utilities.newBlob(name).getBytes()); }
+function pinRow_(name) { var t = appSheet_('dim_app_pin'); return { t: t, row: t.rows.filter(function (x) { return x.name === name; })[0] || null }; }
+/* 名字 → 目前版本（有設密碼才有）；暫存 10 分鐘，改密碼時清掉 */
+function pinVers_() {
+  var c = CacheService.getScriptCache(), hit = c.get('pin:vers');
+  if (hit) { try { return JSON.parse(hit); } catch (e) { } }
+  var m = {}; appSheet_('dim_app_pin').rows.forEach(function (x) { if (x.name && x.hash) m[x.name] = String(x.ver || '1'); });
+  try { c.put('pin:vers', JSON.stringify(m), 600); } catch (e) { }
+  return m;
+}
+function pinTk_(name, ver) {
+  var exp = Date.now() + PIN_TK_DAYS * 86400000, body = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify([name, String(ver), exp])).getBytes());
+  return body + '.' + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, pinSecret_())).replace(/=+$/, '');
+}
+function pinTkName_(p) {
+  var tk = String(p.tk || ''), i = tk.indexOf('.');
+  function bad(m) { return fail_(m || '請重新登入（要輸入你的個人密碼）', 'auth'); }
+  if (i < 1) throw bad();
+  var body = tk.slice(0, i), sig = tk.slice(i + 1);
+  if (!pinEq_(sig, Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(body, pinSecret_())).replace(/=+$/, ''))) throw bad();
+  var a; try { a = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(body)).getDataAsString()); } catch (e) { throw bad(); }
+  if (!a || !a[0] || Number(a[2]) < Date.now()) throw bad('登入已過期，請重新登入');
+  if (pinVers_()[a[0]] !== String(a[1])) throw bad('個人密碼已更改或被重設，請重新登入');
+  return String(a[0]);
+}
+function pinMask_(em) { var m = String(em).match(/^(.)(.*)(@.*)$/); return m ? m[1] + (m[2].length > 2 ? m[2].slice(0, 1) + '***' : '***') + m[3] : '***'; }
+/* 驗單位密碼＋名字要在 Email 名單（管理者登入不用個人密碼） */
+function pinWho_(p) {
+  var w = appWho_(p); if (w.admin) throw fail_('管理者登入不用個人密碼', 'invalid');
+  var name = cleanTxt_(p.name, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim().slice(0, APP_NAME_MAX);
+  if (!name) throw fail_('請點你的名字', 'invalid');
+  var em = mailBook_()[name];
+  if (!em) throw fail_('「' + name + '」不在員工 Email 名單（或名字不一致），沒辦法設個人密碼。請找體驗中心在 dim_app_email 加上你的名字和 Email', 'noemail');
+  return { w: w, name: name, em: em };
+}
+function pinOkFormat_(pin) {
+  pin = String(pin || '');
+  if (!/^\d{4,6}$/.test(pin)) throw fail_('個人密碼要 4～6 位數字', 'invalid');
+  if (/^(\d)\1+$/.test(pin) || '0123456789'.indexOf(pin) >= 0 || '9876543210'.indexOf(pin) >= 0) throw fail_('密碼太好猜（同一個數字或連號），請換一組', 'invalid');
+  return pin;
+}
+function appPinState_(p) {
+  var x = pinWho_(p), r = pinRow_(x.name).row;
+  return { data: { name: x.name, has: !!(r && r.hash), email: pinMask_(x.em) } };
+}
+function appPinCode_(p) {
+  var x = pinWho_(p), c = CacheService.getScriptCache(), k = pinKey_(x.name), day = 'pc:d:' + today_() + ':' + k;
+  if (c.get('pc:g:' + k)) throw fail_('驗證碼剛寄出，請等 1 分鐘再按（也看一下垃圾郵件）', 'wait');
+  var nDay = Number(c.get(day) || 0); if (nDay >= PIN_CODE_DAY) throw fail_('今天寄太多次驗證碼了，請明天再試，或請管理者協助', 'wait');
+  var code = ('00000' + Math.floor(Math.random() * 1000000)).slice(-6);
+  var inner = '<p style="margin:0 0 10px">' + mailEsc_(x.name) + ' 你好，你的「自己做」App 驗證碼是：</p>' +
+    '<p style="font-size:30px;font-weight:bold;letter-spacing:6px;text-align:center;margin:8px 0 14px">' + code + '</p>' +
+    '<p style="margin:0;color:#666;font-size:13px">10 分鐘內有效。輸入驗證碼後設定你自己的密碼。不是你本人要求的話，不用理這封信。</p>';
+  var n = mailSend_([x.em], '【自己做】驗證碼 ' + code, mailWrap_('🔑 設定個人密碼', inner, APP_URL, '打開自己做 App'), 'pin');
+  if (!n) throw fail_('驗證碼沒寄出（今天寄信額度可能用完），請稍後再試', 'mail');
+  c.put('pc:' + k, JSON.stringify({ c: code, n: 0 }), PIN_CODE_SEC); c.put('pc:g:' + k, '1', PIN_CODE_GAP); c.put(day, String(nDay + 1), 21600);
+  return { id: x.name, data: { email: pinMask_(x.em) }, msg: '寄個人密碼驗證碼：' + x.name };
+}
+function appPinSet_(p) {
+  var x = pinWho_(p), pin = pinOkFormat_(p.pin), c = CacheService.getScriptCache(), k = pinKey_(x.name), j = c.get('pc:' + k), o;
+  try { o = j ? JSON.parse(j) : null; } catch (e) { o = null; }
+  if (!o) throw fail_('驗證碼已過期，請按「重寄驗證碼」', 'code');
+  if (!pinEq_(String(p.code || '').replace(/\D/g, ''), o.c)) {
+    o.n++; if (o.n >= PIN_FAIL_MAX) { c.remove('pc:' + k); throw fail_('驗證碼錯太多次，請重寄驗證碼', 'code'); }
+    c.put('pc:' + k, JSON.stringify(o), PIN_CODE_SEC); Utilities.sleep(600);
+    throw fail_('驗證碼不對（還可以試 ' + (PIN_FAIL_MAX - o.n) + ' 次）', 'code');
+  }
+  c.remove('pc:' + k);
+  var R = pinRow_(x.name), t = R.t, salt = Utilities.getUuid(), ver = String((Number(R.row && R.row.ver) || 0) + 1);
+  var obj = { name: x.name, hash: pinHash_(pin, salt), salt: salt, ver: ver, updated_at: now_(), updated_by: x.name + '（' + x.w.label + '，Email 驗證）' };
+  put_(t, R.row ? R.row._row : nextRow_(t), obj);
+  c.remove('pin:vers'); c.remove('pf:' + k); c.remove('pl:' + k);
+  return { id: x.name, data: { name: x.name, tk: pinTk_(x.name, ver) }, msg: '設定個人密碼：' + x.name + '（第 ' + ver + ' 版）' };
+}
+function appPinLogin_(p) {
+  var x = pinWho_(p), c = CacheService.getScriptCache(), k = pinKey_(x.name);
+  if (c.get('pl:' + k)) throw fail_('密碼錯太多次，已鎖 15 分鐘；忘記密碼請按「忘記密碼」', 'pinlock');
+  var r = pinRow_(x.name).row;
+  if (!r || !r.hash) throw fail_('你還沒設定個人密碼', 'nopin');
+  if (!pinEq_(pinHash_(String(p.pin || ''), r.salt), r.hash)) {
+    var n = Number(c.get('pf:' + k) || 0) + 1; Utilities.sleep(800);
+    if (n >= PIN_FAIL_MAX) { c.remove('pf:' + k); c.put('pl:' + k, '1', PIN_LOCK_SEC); log_('訪客', 'appPinLogin', x.name, false, '個人密碼連錯 ' + PIN_FAIL_MAX + ' 次，鎖 15 分鐘'); throw fail_('密碼錯太多次，已鎖 15 分鐘；忘記密碼請按「忘記密碼」', 'pinlock'); }
+    c.put('pf:' + k, String(n), PIN_LOCK_SEC);
+    throw fail_('個人密碼不對（還可以試 ' + (PIN_FAIL_MAX - n) + ' 次）', 'pin');
+  }
+  c.remove('pf:' + k);
+  return { data: { name: x.name, tk: pinTk_(x.name, String(r.ver || '1')) } };
+}
+/* 管理者重設某人的個人密碼（清掉雜湊、版本 +1 → 那人所有手機登出，下次要收驗證碼重設） */
+function appPinReset_(p) {
+  var w = appWho_(p); if (!w.admin) throw fail_('只有管理者可以重設個人密碼', 'deny');
+  var who = cleanTxt_(p.name, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim(), target = cleanTxt_(p.target, APP_NAME_MAX + 10).replace(/\s+/g, ' ').trim();
+  if (!target) throw fail_('請填要重設的名字', 'invalid');
+  var R = pinRow_(target);
+  if (!R.row || !R.row.hash) throw fail_('「' + target + '」還沒設定個人密碼，不用重設', 'invalid');
+  put_(R.t, R.row._row, { hash: '', salt: '', ver: String((Number(R.row.ver) || 0) + 1), updated_at: now_(), updated_by: (who || '管理者') + '（管理者重設）' });
+  CacheService.getScriptCache().remove('pin:vers');
+  return { id: target, data: { name: target }, msg: '重設個人密碼：' + target + '｜' + (who || '管理者') };
+}
+
