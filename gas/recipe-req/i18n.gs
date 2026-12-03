@@ -309,7 +309,9 @@ function i18nSources_() {
     .reduce(function (a, r) { if (!a.some(function (x) { return x.id === r.id; })) a.push(r); return a; }, []);   /* 中文試看那支同時是中文原文 → 以中文原文為準（平板另外多一格中文） */
 }
 /* 中文試看（2026-11-17 經營者：「放到給外國人使用的外語食譜，開一個中文的類別，我可以在外語食譜中看這個食譜」）：
-   這裡列的後台食譜（不論啟用或停用）直接用後台中文原文、不翻譯、不進待翻清單；平板語言選單多一顆「中文」只列這幾支。
+   這裡列的後台食譜（不論啟用或停用）直接用後台中文原文、不翻譯、不進待翻清單。
+   2026-12-03 經營者：「中文」改放全部台灣區啟用中的中文食譜（＝中文原文 i18n_zsrc 打開的，平板語言碼 zh），
+   這份清單改放「中文（測試版）」（平板語言碼 zt）。
    要加／拿掉就改這個清單再部署；拿掉後每天重抓會把它標成下架（gone）。伺服器快照不收 zh → 平板讀這幾支時自動改問 Google。 */
 var I18N_ZH = [
   { id: '8fb61bba-1139-425b-91c8-b54ef5eae96b', name: '小黑炭Oreo蛋糕 ①原始版（門市現行）' },
@@ -1031,7 +1033,7 @@ function i18nListData_() {
     var g = guide[i18nNameKey_(s.name)] || {}, loc = {};
     var o = { id: s.id, name: s.name, cover: i18nCover_(s), langs: {}, ver: {}, local: loc };
     if (ZM[s.id]) return i18nZListItem_(s, o, rc, rm.sh, ZM[s.id], okm, zhm, names);   /* 中文原文（i18n_zbase.gs） */
-    if (zhm[s.id]) { o.langs.zh = 'live'; o.ver.zh = i18nHash_([s.fp, s.upd, 'zh'].join('|')).slice(0, 12); return o; }   /* 中文試看：只有「中文」這一格（2026-11-17） */
+    if (zhm[s.id]) { o.langs.zt = 'live'; o.ver.zt = i18nHash_([s.fp, s.upd, 'zt'].join('|')).slice(0, 12); o.local.zt = zhm[s.id]; return o; }   /* 中文測試版：只有「中文（測試版）」這一格（2026-11-17 中文試看；2026-12-03 改 zt） */
     I18N_LANGS.forEach(function (l) {
       var r = rc[s.id + '|' + l]; o.langs[l] = i18nState_(r, s.fp);
       if (o.langs[l] !== 'live' && i18nShowable_(r)) o.langs[l] = 'live';   /* 新譯文還沒好 → 平板照舊顯示上一版（2026-11-05） */
@@ -1119,9 +1121,9 @@ function i18nGetCtx_() {
 }
 function i18nGetData_(id, lang, ctx) {
   id = String(id || '').trim().toLowerCase(); lang = String(lang || '').trim();
-  if (I18N_LANGS.indexOf(lang) < 0 && lang !== 'en' && lang !== 'zh') throw fail_('語言不對', 'bad');
+  if (I18N_LANGS.indexOf(lang) < 0 && lang !== 'en' && lang !== 'zh' && lang !== 'zt') throw fail_('語言不對', 'bad');
   var isZ = !!(ctx ? ctx.ZM : i18nZMap_())[id], isT = !!i18nZh_()[id];
-  if (lang === 'zh' ? !isT : (isT && !isZ)) throw fail_('這支食譜沒有這個語言', 'notyet');   /* 中文試看的只給中文；其他食譜沒有中文（2026-11-17）；同時是中文原文的兩種都有（2026-11-24） */
+  if (lang === 'zt' ? !isT : lang === 'zh' ? !isZ : (isT && !isZ)) throw fail_('這支食譜沒有這個語言', 'notyet');   /* 2026-12-03：zh＝全部中文原文；zt＝中文測試版（I18N_ZH） */   /* 中文試看的只給中文；其他食譜沒有中文（2026-11-17）；同時是中文原文的兩種都有（2026-11-24） */
   var src;
   if (ctx) {
     if (!(id in ctx.src)) {
@@ -1133,6 +1135,7 @@ function i18nGetData_(id, lang, ctx) {
   } else src = i18nSrc_(id);
   if (!src) throw fail_('找不到這支食譜', 'nosrc');
   if (!i18nOn_(ctx ? ctx.pm : i18nPickMap_(), id)) throw fail_('這支食譜目前沒有開放給外國客人', 'notyet');
+  if (lang === 'zt') lang = 'zh';   /* 測試版內容組法跟中文一樣 */
   if (lang === 'zh') {   /* 中文＝後台中文原文；品名、取料區已是中文，不再附原文對照 */
     var zb = i18nBuild_(src, { name: src.name, pres: src.pres, slides: src.slides.map(function (s) { return { t: s.t, h: s.h }; }) }, {}, 'zh', { status: 'ok', check: '', at: '', model: '原文' }, {});
     zb.slides.forEach(function (s) { s.ings.forEach(function (g) { g.en = ''; g.zh = ''; }); });

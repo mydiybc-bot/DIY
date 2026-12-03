@@ -415,9 +415,8 @@ function i18nZListItem_(s, o, rc, sh, z, okm, zhm, names) {   /* names：{id: �
     if (o.langs[l] !== 'live') { all = false; return; }
     o.ver[l] = i18nHash_([s.fp, s.upd, r.fp, r.appr_fp, r.appr_at].join('|')).slice(0, 12);
   });
-  if (!all && z.old && okm[z.old]) {   /* 舊英文那支還在平板上 → 中文版先不列；但同時是中文試看的，「中文」那一格照常（2026-11-24 修：之前整支不見） */
-    if (!zhm[s.id]) return null;
-    return { id: s.id, name: s.name, cover: s.cover, langs: { zh: 'live' }, ver: { zh: i18nHash_([s.fp, s.upd, 'zh'].join('|')).slice(0, 12) }, local: { zh: zhm[s.id] } };
+  if (!all && z.old && okm[z.old]) {   /* 舊英文那支還在平板上 → 外語先不列；「中文」（2026-12-03 全部中文原文）與「中文（測試版）」那格照常 */
+    return i18nZhCells_({ id: s.id, name: s.name, cover: s.cover, langs: {}, ver: {}, local: {} }, s, zhm);
   }
   var oldName = '';
   if (z.old) oldName = names[z.old] || '';
@@ -427,7 +426,13 @@ function i18nZListItem_(s, o, rc, sh, z, okm, zhm, names) {   /* names：{id: �
     if (t) o.local[l] = t;
   });
   if (o.local.en) o.name = o.local.en + '｜' + s.name;
-  if (zhm[s.id]) { o.langs.zh = 'live'; o.ver.zh = i18nHash_([s.fp, s.upd, 'zh'].join('|')).slice(0, 12); o.local.zh = zhm[s.id]; }   /* 同時是中文試看（2026-11-17）：多一格中文 */
+  return i18nZhCells_(o, s, zhm);
+}
+/* 中文原文的平板「中文」格（2026-12-03 經營者：「將全部的中文食譜，台灣區，Active 的食譜放到中文版」）：後台中文原文、不翻譯，所以收入就算放行；
+   同時在 I18N_ZH（中文測試版）的，多一格「中文（測試版）」zt（2026-11-17 中文試看改名） */
+function i18nZhCells_(o, s, zhm) {
+  o.langs.zh = 'live'; o.ver.zh = i18nHash_([s.fp, s.upd, 'zh'].join('|')).slice(0, 12); o.local.zh = s.name;
+  if (zhm[s.id]) { o.langs.zt = 'live'; o.ver.zt = i18nHash_([s.fp, s.upd, 'zt'].join('|')).slice(0, 12); o.local.zt = zhm[s.id]; }
   return o;
 }
 function i18nZOldName_(src) {   /* 對應的舊英文原文名稱（到店須知品名對不到中文名時用英文名對） */
