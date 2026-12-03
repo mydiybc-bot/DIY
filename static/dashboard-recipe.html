@@ -8903,6 +8903,20 @@ window.TrMod=(function(){
   #tab-naming .nh-tag{font-size:12px;padding:2px 8px;border-radius:10px;background:#E0F2F1;color:#00695C}
   #tab-naming .nh-again:disabled{opacity:.5;cursor:default}
   #tab-naming .nh-sum{max-width:860px;margin-top:18px;padding:12px 16px;background:#FBF8F3;border:1px solid #EADFD3;border-radius:12px;font-size:14px;line-height:1.9}
+  /* 2026-12-03 📎 附上照片或 PDF */
+  #tab-naming .nh-drop{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1.5px dashed #D6CCC4;border-radius:10px;background:#FFFCF8}
+  #tab-naming .nh-drop.on{border-color:#00796B;background:#E0F2F1}
+  #tab-naming .nh-files{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+  #tab-naming .nh-file{position:relative;width:132px;border:1px solid #EADFD3;border-radius:10px;background:#fff;padding:6px;box-sizing:border-box;font-size:12px;color:#5E564F}
+  #tab-naming .nh-file.err{border-color:#E8B4B0;background:#FFF5F4}
+  #tab-naming .nh-file .nh-th{width:100%;height:88px;border-radius:6px;background:#F3EEE8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:30px}
+  #tab-naming .nh-file .nh-th img{width:100%;height:100%;object-fit:cover;object-position:top}
+  #tab-naming .nh-file .nh-fn{margin-top:4px;word-break:break-all;line-height:1.35;max-height:2.7em;overflow:hidden}
+  #tab-naming .nh-file .nh-fs{margin-top:2px;color:#7A6A60}
+  #tab-naming .nh-file.err .nh-fs{color:#B3261E}
+  #tab-naming .nh-file .nh-x{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:12px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:13px;line-height:24px;cursor:pointer;padding:0}
+  #tab-naming .nh-ith{width:40px;height:40px;border-radius:6px;object-fit:cover;border:1px solid #EADFD3}
+  #tab-naming .nh-look{font-size:13px;color:#5E564F;margin:-2px 0 8px}
 </style>
 <script>
 window.NameMod=(function(){
@@ -8911,8 +8925,14 @@ window.NameMod=(function(){
      ②一次可放多個品項（一行一個），每個品項各給 5 個、各自可以再要 5 個；類別預設由 AI 自動判斷 */
   var API='https://script.google.com/macros/s/AKfycbz7JhcgUxC0fLMTc2sk6EcN_XwNyLSdPiWE-Z0pP7IeumMZ_IaPVp7PM8sEekS-jtwm/exec';
   var N_SHOW=5,MAX_ITEMS=20,PAR=3;
+  /* 2026-12-03 經營者：「新增檔案上傳，讓 PDF 或照片也能給命名小幫手判斷取名」
+     照片在瀏覽器縮成長邊 IMG_SIDE 的 JPG；PDF 用 pdf.js 抽前 PDF_TEXT_PAGES 頁文字＋前 PDF_IMG_PAGES 頁畫成 JPG（同 🧾 零用金報銷的做法）；
+     HEIC 瀏覽器看不懂時借 heic2any 轉。送到 nameSuggest 的 files，後端一次最多收 4 張圖（nh_name.gs nhFiles_） */
+  var FILE_MAX=4,FILE_MB=20,IMG_SIDE=1568,PDF_IMG_PAGES=4,PDF_TEXT_PAGES=30,PDF_TEXT_MAX=8000;
+  var PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/',HEIC_JS='https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js';
+  var ACCEPT='.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif';
   var CATS=[['','🤖 自動判斷'],['食材','🥚 食材'],['耗材','🧻 耗材'],['器具','🥄 器具'],['模具','🧁 模具']];
-  var S={inited:false,built:false,cat:'',key:'',items:[],busy:false,err:'',done:0,total:0};
+  var S={inited:false,built:false,cat:'',key:'',items:[],busy:false,err:'',done:0,total:0,files:[],fseq:0};
   function $(id){return document.getElementById(id)}
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function nm(){return window.ApplyMod&&ApplyMod._nm}
@@ -8928,6 +8948,58 @@ window.NameMod=(function(){
       function(e){clearTimeout(tm);var e3=new Error(e&&e.name==='AbortError'?'等太久沒有回應，請再按一次':'連線失敗，請再按一次');e3.retry=true;throw e3})}
   function ask(body){var n=0,go=function(){n++;return post(body,75000).catch(function(e){if(e.retry&&n<2)return new Promise(function(r){setTimeout(r,1500)}).then(go);throw e})};return go()}
 
+  /* ---------- 📎 附件（2026-12-03） ---------- */
+  function loadScript(src){return new Promise(function(ok,no){if(document.querySelector('script[src="'+src+'"]'))return ok();
+    var s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=function(){no(new Error('程式庫載入失敗，請檢查網路後再試'))};document.head.appendChild(s)})}
+  function isPdf(f){return f.type==='application/pdf'||/\.pdf$/i.test(f.name)}
+  function isHeic(f){return /hei[cf]/i.test(f.type)||/\.hei[cf]$/i.test(f.name)}
+  function isImg(f){return /^image\//.test(f.type)||/\.(jpe?g|png|webp|hei[cf])$/i.test(f.name)}
+  function loadImg(blob){return new Promise(function(ok,no){var u=URL.createObjectURL(blob),im=new Image();
+    im.onload=function(){ok(im);setTimeout(function(){URL.revokeObjectURL(u)},0)};im.onerror=function(){URL.revokeObjectURL(u);no(new Error('decode'))};im.src=u})}
+  /* 畫到白底畫布、轉 JPG；太大就降畫質再轉 → {mt,data(base64)}, url */
+  function toJpg(src,w,h,side){var k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));
+    var g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);
+    var q=0.85,u=c.toDataURL('image/jpeg',q);while(u.length>2800000&&q>0.4){q-=0.15;u=c.toDataURL('image/jpeg',q)}
+    return {img:{mt:'image/jpeg',data:u.slice(u.indexOf(',')+1)},url:u}}
+  function readImage(f){
+    return loadImg(f).catch(function(){
+      if(!isHeic(f))throw new Error('這張圖打不開，請改用 JPG 或截圖');
+      return loadScript(HEIC_JS).then(function(){return window.heic2any({blob:f,toType:'image/jpeg',quality:0.9})}).then(function(b){return loadImg(Array.isArray(b)?b[0]:b)},
+        function(){throw new Error('HEIC 照片這台電腦讀不了，請改用 JPG 或截圖')})
+    }).then(function(im){var j=toJpg(im,im.naturalWidth,im.naturalHeight,IMG_SIDE);return {imgs:[j.img],thumb:j.url,text:'',note:'照片'}})}
+  function readPdf(f){var doc;
+    return loadScript(PDFJS+'pdf.min.js').then(function(){window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';return f.arrayBuffer()})
+    .then(function(buf){return window.pdfjsLib.getDocument({data:buf}).promise}).then(function(d){doc=d;
+      var nT=Math.min(doc.numPages,PDF_TEXT_PAGES),nI=Math.min(doc.numPages,PDF_IMG_PAGES),txt=[],imgs=[],thumb='',chain=Promise.resolve();
+      for(var i=1;i<=nT;i++)(function(i){chain=chain.then(function(){return doc.getPage(i)}).then(function(pg){
+        return pg.getTextContent().then(function(tc){var t=tc.items.map(function(x){return x.str+(x.hasEOL?'\n':'')}).join('').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+          if(t)txt.push((doc.numPages>1?'〔第 '+i+' 頁〕':'')+t);
+          if(i>nI)return;var v0=pg.getViewport({scale:1}),vp=pg.getViewport({scale:IMG_SIDE/Math.max(v0.width,v0.height)}),c=document.createElement('canvas');
+          c.width=Math.round(vp.width);c.height=Math.round(vp.height);var g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+          return pg.render({canvasContext:g,viewport:vp}).promise.then(function(){var j=toJpg(c,c.width,c.height,IMG_SIDE);imgs.push(j.img);if(!thumb)thumb=j.url})})})})(i);
+      return chain.then(function(){var t=txt.join('\n').slice(0,PDF_TEXT_MAX);
+        return {imgs:imgs,thumb:thumb,text:t,note:doc.numPages+' 頁'+(t?'':'（沒有文字，看頁面圖）')}})
+    }).then(function(r){try{doc.destroy()}catch(e){}return r},function(e){try{doc&&doc.destroy()}catch(e2){}
+      throw new Error(e&&e.name==='PasswordException'?'PDF 有設密碼，打不開':(e&&/載入失敗/.test(e.message)?e.message:'PDF 打不開，請改用截圖或照片'))})}
+  function addFiles(list){var msg=[];
+    Array.prototype.forEach.call(list||[],function(f){
+      if(!isPdf(f)&&!isImg(f)){msg.push(f.name+' 不是照片或 PDF，略過');return}
+      if(S.files.filter(function(o){return o.st!=='err'}).length>=FILE_MAX){msg.push('最多 '+FILE_MAX+' 個檔，'+f.name+' 沒放進來');return}
+      var o={id:++S.fseq,name:f.name||'貼上的圖片.png',pdf:isPdf(f),st:'busy',msg:'讀取中…',imgs:[],text:'',thumb:''};
+      if(f.size>FILE_MB*1048576){o.st='err';o.msg='超過 '+FILE_MB+'MB，請縮小或改用截圖'}
+      S.files.push(o);
+      if(o.st==='busy')(o.pdf?readPdf(f):readImage(f)).then(function(r){o.imgs=r.imgs;o.text=r.text;o.thumb=r.thumb;o.st='ok';o.msg=r.note;
+          if(!o.imgs.length&&!o.text){o.st='err';o.msg='讀不到內容'}},function(e){o.st='err';o.msg=(e&&e.message)||'讀取失敗'})
+        .then(function(){paintFiles()})});
+    S.err=msg.join('；');paintFiles();paintOut()}
+  /* 只重畫檔案清單（不碰輸入框） */
+  function paintFiles(){var box=$('nhFiles');if(!box)return;
+    box.innerHTML=S.files.map(function(o){return '<div class="nh-file'+(o.st==='err'?' err':'')+'"><button type="button" class="nh-x" data-nhx="'+o.id+'" title="移除">✕</button>'
+      +'<div class="nh-th">'+(o.thumb?'<img src="'+o.thumb+'" alt="">':(o.pdf?'📄':'🖼'))+'</div><div class="nh-fn">'+esc(o.name)+'</div><div class="nh-fs">'+(o.st==='busy'?'⏳ ':o.st==='err'?'⚠ ':'✓ ')+esc(o.msg)+'</div></div>'}).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('[data-nhx]'),function(b){b.onclick=function(){var id=+b.dataset.nhx;S.files=S.files.filter(function(o){return o.id!==id});paintFiles()}})}
+  function okFiles(){return S.files.filter(function(o){return o.st==='ok'})}
+  function sendFiles(fs){return fs.map(function(o){return {name:o.name,text:o.text,imgs:o.imgs}})}
+
   /* 給 AI 參考的既有品項：耗材／器具／模具全部（開頭不能撞）；食材只給跟說明有共同兩個字的 */
   function existing(cat,desc){var all=nm().skuNames(),nf=[],fd=[];
     if(cat!=='食材'){all.forEach(function(o){if(o.cat===cat)nf.push(o.n)});all.forEach(function(o){if(o.cat!==cat&&nonFood(o.cat))nf.push(o.n)})}
@@ -8938,8 +9010,9 @@ window.NameMod=(function(){
   /* 一個品項的一批：AI 給 8 個 → 用 🏷 取名小幫手同一套檢查（nmIssues）去掉撞名、違規、重複的 → 留 5 個；不夠再要一輪（最多 3 輪） */
   function oneBatch(it,zone,more){var got=[],round=0;
     function go(){round++;return ask({action:'nameSuggest',cat:it.cat||S.cat,desc:it.desc,zone:zone,more:more,existing:existing(it.cat||S.cat,it.desc),
-        seen:Object.keys(it.seen).map(function(k){return it.seen[k]}).slice(-120)}).then(function(d){
+        seen:Object.keys(it.seen).map(function(k){return it.seen[k]}).slice(-120),files:sendFiles(it.files||[])}).then(function(d){
       if(!it.cat)it.cat=d.cat||'食材';
+      if(d.seen&&!it.look)it.look=String(d.seen);   /* 有附件時 AI 說它看到什麼（讓人確認有讀對檔） */
       (d.names||[]).forEach(function(x){var name=String(x.name||'').replace(/\s+/g,''),k=nkey(name);if(!k||it.seen[k])return;it.seen[k]=name;
         var is=nm().issues(name,it.cat,zone);if(is.some(function(i){return i.lv==='bad'}))return;
         if(got.length<N_SHOW)got.push({name:name,why:String(x.why||''),warn:is.filter(function(i){return i.lv==='warn'}).map(function(i){return i.t})})});
@@ -8956,11 +9029,15 @@ window.NameMod=(function(){
   function lines(){var seen={},out=[];$('nhDesc').value.split(/\n/).forEach(function(l){l=l.replace(/^\s*(?:[-－・•*]|\d+[.、)）])\s*/,'').trim().slice(0,300);if(l&&!seen[l]){seen[l]=1;out.push(l)}});return out}
   /* 上面的大按鈕：新的品項 → 各給 5 個；都已經有了 → 還沒選的全部再給 5 個 */
   function gen(){if(S.busy)return;if(!nm()||!ApplyMod.ready){S.err='主檔還在讀取，等幾秒再按一次';paintOut();return}
-    var L=lines();if(!L.length){S.err='請先寫品項（一行一個）';paintOut();$('nhDesc').focus();return}
+    if(S.files.some(function(o){return o.st==='busy'})){S.err='檔案還在讀取，等它變成 ✓ 再按';paintOut();return}
+    var L=lines(),F=okFiles();if(!L.length&&!F.length){S.err='請先寫品項（一行一個），或附上照片／PDF';paintOut();$('nhDesc').focus();return}
     if(L.length>MAX_ITEMS){S.err='一次最多 '+MAX_ITEMS+' 個品項（現在 '+L.length+' 個），請分兩次';paintOut();return}
-    var key=S.cat+'\n'+$('nhZone').value;if(key!==S.key){S.key=key;S.items=[]}   /* 換了類別或區域 → 全部重新開始 */
-    var old={};S.items.forEach(function(it){old[it.desc]=it});
-    S.items=L.map(function(d){return old[d]||{desc:d,cat:S.cat,batches:[],seen:{},pick:'',busy:false,err:''}});
+    /* ① 有寫：每行一個品項，附件全部當參考一起給 AI；① 沒寫：每個檔案各當一個品項 */
+    var fk=F.map(function(o){return o.id}).join(',');
+    var key=S.cat+'\n'+$('nhZone').value+'\n'+(L.length?'t:'+fk:'f');if(key!==S.key){S.key=key;S.items=[]}   /* 換了類別、區域或附件 → 全部重新開始 */
+    var old={};S.items.forEach(function(it){old[it.key]=it});
+    var src=L.length?L.map(function(d){return {key:'t:'+d,desc:d,label:d,files:F}}):F.map(function(o){return {key:'f:'+o.id,desc:'',label:o.name,thumb:o.thumb,files:[o]}});
+    S.items=src.map(function(x){return old[x.key]||{key:x.key,desc:x.desc,label:x.label,thumb:x.thumb||'',files:x.files,look:'',cat:S.cat,batches:[],seen:{},pick:'',busy:false,err:''}});
     var fresh=S.items.filter(function(it){return !it.batches.length});
     var todo=fresh.length?fresh:S.items.filter(function(it){return !it.pick});
     if(!todo.length){S.err='每個品項都選好了。想換哪一個，按它下面的「再給我 5 個」';paintOut();return}
@@ -8973,7 +9050,9 @@ window.NameMod=(function(){
     $('nhMsg').innerHTML=S.err?'<span class="nh-err">'+esc(S.err)+'</span>':'';
     var zt=nm()?nm().zoneTag($('nhZone').value):'',h='';
     S.items.forEach(function(it,ix){
-      h+='<div class="nh-item"><div class="nh-ih"><span class="nh-no">'+(ix+1)+'</span><span class="nh-desc">'+esc(it.desc)+'</span>'+(it.cat?'<span class="nh-tag">'+esc(it.cat)+'</span>':'')+'</div>';
+      h+='<div class="nh-item"><div class="nh-ih"><span class="nh-no">'+(ix+1)+'</span>'+(it.thumb?'<img class="nh-ith" src="'+it.thumb+'" alt="">':'')+'<span class="nh-desc">'+(it.desc?'':'📎 ')+esc(it.label)+'</span>'+(it.cat?'<span class="nh-tag">'+esc(it.cat)+'</span>':'')
+        +(it.desc&&it.files.length?'<span class="nh-tag" style="background:#FFF3E0;color:#8A5A00">📎 附 '+it.files.length+' 個檔</span>':'')+'</div>';
+      if(it.look)h+='<div class="nh-look">👀 AI 從檔案看到：'+esc(it.look)+'</div>';
       if(it.pick)h+='<div class="nh-pick">✅ 選好了：<b>'+esc(it.pick)+'</b> <button type="button" class="nh-btn2" data-nhcp="'+ix+'">📋 複製</button>'
         +(zt&&it.cat!=='食材'?'<div>門市食譜後台的名字：<b style="font-size:15px">'+esc(zt+it.pick)+'</b>（放模具櫃，前面加區號）</div>':'')+'</div>';
       it.batches.forEach(function(b,bi){h+='<div class="nh-batch">'+(it.batches.length>1?'<div class="nh-bh">第 '+(bi+1)+' 批</div>':'')+b.map(function(x){
@@ -8992,12 +9071,16 @@ window.NameMod=(function(){
     Array.prototype.forEach.call(o.querySelectorAll('[data-nhp]'),function(b){b.onclick=function(){var it=S.items[+b.dataset.nhp];if(!it)return;it.pick=b.dataset.nhn;copy(it.pick);paintOut()}});
     Array.prototype.forEach.call(o.querySelectorAll('[data-nha]'),function(b){b.onclick=function(){var it=S.items[+b.dataset.nha];if(it&&!S.busy)runAll([it])}});
     Array.prototype.forEach.call(o.querySelectorAll('[data-nhcp]'),function(b){b.onclick=function(){var it=S.items[+b.dataset.nhcp];if(it){copy(it.pick);b.textContent='✓ 已複製'}}});
-    var ca=$('nhCopyAll');if(ca)ca.onclick=function(){copy(picked.map(function(it){return it.desc+' → '+it.pick}).join('\n'));ca.textContent='✓ 已複製'}}
+    var ca=$('nhCopyAll');if(ca)ca.onclick=function(){copy(picked.map(function(it){return it.label+' → '+it.pick}).join('\n'));ca.textContent='✓ 已複製'}}
   function copy(t){try{if(navigator.clipboard)navigator.clipboard.writeText(t).catch(function(){})}catch(e){}}
 
   function build(){if(S.built)return;S.built=true;var n=nm();
     $('nhRoot').innerHTML='<div class="nh-box">'
       +'<label class="nh-lb" for="nhDesc">① 要取名的品項（一行一個，可以一次放很多個）</label><textarea id="nhDesc" rows="5" placeholder="例：\n熊熊造型的餅乾壓模，直徑 6 公分\n屏東芒果打成的泥，沒加糖，冷凍\n裝馬卡龍的透明小盒子"></textarea>'
+      +'<label class="nh-lb">📎 附上照片或 PDF（可不放）</label><div class="nh-drop" id="nhDrop"><button type="button" class="nh-btn2" id="nhPick">選擇檔案</button>'
+      +'<input type="file" id="nhFile" multiple accept="'+ACCEPT+'" style="display:none"><span class="nh-muted">或把檔案拖進來、Ctrl＋V 貼上截圖。PDF、JPG、PNG、WEBP、HEIC，最多 '+FILE_MAX+' 個、每個 '+FILE_MB+'MB 以內；PDF 讀前 '+PDF_TEXT_PAGES+' 頁文字＋前 '+PDF_IMG_PAGES+' 頁畫面</span></div>'
+      +'<div class="nh-files" id="nhFiles"></div>'
+      +'<div class="nh-muted" style="margin-top:6px">只放檔案、① 不寫：每個檔案各取一組名字。① 有寫：檔案當參考資料，跟每個品項一起給 AI 看（檔案裡有好幾樣東西時，在 ① 一行寫一樣，例「第 2 頁的星星壓模」）。</div>'
       +'<label class="nh-lb">② 類別</label><div class="nh-cats" id="nhCats">'+CATS.map(function(c){return '<button type="button" class="nh-cat'+(c[0]===''?' on':'')+'" data-nhc="'+c[0]+'">'+c[1]+'</button>'}).join('')+'</div>'
       +'<div class="nh-row"><div><label class="nh-lb" for="nhZone">③ 放哪一區？（可不選；全部放同一區才選）</label><select id="nhZone"><option value="">（還不知道）</option>'+n.zones.map(function(z){return '<option>'+esc(z)+'</option>'}).join('')+'</select></div>'
       +'<div><label class="nh-lb" for="nhMore">還想要怎樣？（可不寫）</label><input type="text" id="nhMore" autocomplete="off" placeholder="例：短一點、用甜點名、可愛一點"></div></div>'
@@ -9007,12 +9090,18 @@ window.NameMod=(function(){
     Array.prototype.forEach.call($('nhCats').querySelectorAll('[data-nhc]'),function(b){b.onclick=function(){S.cat=b.dataset.nhc;
       Array.prototype.forEach.call($('nhCats').children,function(x){x.classList.toggle('on',x===b)})}});
     $('nhGo').onclick=gen;$('nhZone').onchange=function(){if(S.items.length)paintOut()};
+    /* 📎 附件：選檔、拖放、貼上截圖（2026-12-03） */
+    var fi=$('nhFile'),dr=$('nhDrop');$('nhPick').onclick=function(){fi.click()};fi.onchange=function(){addFiles(fi.files);fi.value=''};
+    ['dragenter','dragover'].forEach(function(t){dr.addEventListener(t,function(e){e.preventDefault();dr.classList.add('on')})});
+    ['dragleave','drop'].forEach(function(t){dr.addEventListener(t,function(e){e.preventDefault();dr.classList.remove('on')})});
+    dr.addEventListener('drop',function(e){addFiles(e.dataTransfer&&e.dataTransfer.files)});
+    $('nhRoot').addEventListener('paste',function(e){var fs=e.clipboardData&&e.clipboardData.files;if(fs&&fs.length){e.preventDefault();addFiles(fs)}});
     paintOut()}
   function ensureInit(){if(S.inited)return;S.inited=true;
     if(!window.ApplyMod){$('nhLoading').textContent='⚠ 申請表程式沒有載入，請重新整理';return}
     ApplyMod.ensureInit();
     var t=setInterval(function(){if(ApplyMod.ready&&nm()){clearInterval(t);$('nhLoading').style.display='none';$('nhRoot').style.display='';build()}},300)}
-  return {ensureInit:ensureInit,_S:S,_existing:existing};
+  return {ensureInit:ensureInit,_S:S,_existing:existing,_addFiles:addFiles};
 })();
 (function(){var p=document.getElementById('tab-naming');if(p&&p.classList.contains('active'))NameMod.ensureInit()})();
 </script>
