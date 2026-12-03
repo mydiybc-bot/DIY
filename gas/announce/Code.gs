@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v19';   // 2026-12-01 v19：交辦對象新增「指定人員（依簽核順序）」——targets.seq 依序簽核；輪到的人才看得到、收到通知；按「✓ 簽核」才輪下一位；可退回給發的人（要寫原因），發的人修改後重新送出從第 1 位重簽；簽核狀態存 fact_work 第 24 欄 flow。v18.8（2026-12-03）：新 GET 動作 htmlView&id=（經營者：「回覆的 HTML 檔打開是程式碼，應該是網頁」）——只讀根資料夾「工作附檔／工作討論附檔／附檔」底下的 .html／.htm（≤5MB），回 {name, html}，給前端 html-view.html 用 iframe 顯示成網頁；其他檔一律拒絕。v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。 v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v19.1';   // 2026-12-03 v19.1：工作過期（期限已過、未完成／暫停）→ 每天 09:30 通知發的人（推播每天、Email 每件每期限一次），列出誰還沒回、都回了請按標成已完成；新試算動作 appOverdueDry。2026-12-01 v19：交辦對象新增「指定人員（依簽核順序）」——targets.seq 依序簽核；輪到的人才看得到、收到通知；按「✓ 簽核」才輪下一位；可退回給發的人（要寫原因），發的人修改後重新送出從第 1 位重簽；簽核狀態存 fact_work 第 24 欄 flow。v18.8（2026-12-03）：新 GET 動作 htmlView&id=（經營者：「回覆的 HTML 檔打開是程式碼，應該是網頁」）——只讀根資料夾「工作附檔／工作討論附檔／附檔」底下的 .html／.htm（≤5MB），回 {name, html}，給前端 html-view.html 用 iframe 顯示成網頁；其他檔一律拒絕。v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。 v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -1614,8 +1614,8 @@ ACTIONS.appPushSub = appPushSub_; ACTIONS.appPushUnsub = appPushUnsub_; ACTIONS.
 function appPushDue_(p) {
   var tk = PropertiesService.getScriptProperties().getProperty('PUSH_TOKEN');
   if (!tk || String(p.token || '') !== tk) { Utilities.sleep(600); throw fail_('通行碼不對', 'auth'); }
-  var n = pushDueDaily(), m = mailDueDaily_();
-  return { id: 'due', data: { sent: n, mailed: m }, msg: '到期提醒送 ' + n + ' 則、信 ' + m + ' 封' };
+  var n = pushDueDaily(), m = mailDueDaily_(), od = overdueNotify_();
+  return { id: 'due', data: { sent: n, mailed: m, overdue: od }, msg: '到期提醒送 ' + n + ' 則、信 ' + m + ' 封｜過期通知發的人 推播 ' + od.push + '、信 ' + od.mail };
 }
 
 function appPushSub_(p) {
@@ -1696,7 +1696,8 @@ function pushTo_(pick, title, body, wid, tag) {
     t.rows.forEach(function (s) {
       if (!s.endpoint || !pick(s, rows, G)) return;
       var n = appPendingFor_(rows, G, { as: s.as, name: s.name }).length;
-      items.push({ sub: { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload: { title: title, body: String(body || '').slice(0, 300), url: APP_URL + (wid ? '#w=' + encodeURIComponent(wid) : ''), n: n, tag: tag || wid || 'ziji' } });
+      var bd = typeof body === 'function' ? body(s) : body, wd = typeof wid === 'function' ? wid(s) : wid;   /* v19.1：body／wid 可依訂閱的人不同 */
+      items.push({ sub: { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload: { title: title, body: String(bd || '').slice(0, 300), url: APP_URL + (wd ? '#w=' + encodeURIComponent(wd) : ''), n: n, tag: tag || wd || 'ziji' } });
       subs.push(s);
     });
     if (!items.length) return 0;
@@ -1888,6 +1889,81 @@ function mailDueDaily_() {
   } catch (e) { log_('Email', 'mailDue', 'due', false, errMsg_(e)); return 0; }
 }
 function mdKey_(w, nm) { return 'MD|' + w.work_id + '|' + w.due_date + '|' + nm; }
+
+/* ---------------------------------------------------------------------
+ * v19.1（2026-12-03 經營者：「任何工作清單，如果已經超過完成時間，請通知發佈人，要去檢視是否有人沒有回覆，如果已經回覆要點擊完成」）
+ *   每天 09:30（跟 appPushDue 同一次）：期限已過、還沒標已完成／暫停的 App 工作 → 通知發的人，列出誰還沒回、都回了就請按「✓ 標成已完成」。
+ *   推播：每天一則（直到標完成、暫停或延後期限）；Email：每件工作每個期限只寄一次（指令碼屬性 OD|工作|期限；省 Gmail 額度，同 v17.1）。
+ *   只管 App 發的工作（有 creator_store）；NUEIP 舊工作不通知。
+ * --------------------------------------------------------------------- */
+function overdueList_(rows, G) {
+  var tdy = today_(), out = [];
+  rows.forEach(function (w) {
+    if (!w.creator_store || !w.due_date || w.due_date >= tdy || w.progress === '已完成' || w.progress === '暫停') return;
+    var cName = String(w.creator || '').replace(/（.*$/, '').trim(); if (!cName) return;
+    var no = [], yes = [];
+    mailPeopleOf_(appTgOf_(w, G), G).forEach(function (x) {
+      if (x.name === cName) return;   /* 發的人自己不算 */
+      (appRepliedBy_(w, x) ? yes : no).push(x.as ? x.as + '號店 ' + x.name : x.name);
+    });
+    out.push({ w: w, cName: cName, cAs: String(w.creator_store), no: no, yes: yes, cur: appFlowCur_(w) });
+  });
+  return out;
+}
+function odWhoKey_(o) { return o.cAs + '|' + o.cName; }
+function odSubMatch_(s, o) { return appNameMatch_(s.name, o.cName) && (!/^\d+$/.test(o.cAs) || String(s.as) === o.cAs); }   /* 門市發的要同一家店 */
+function odLine_(o) { return o.no.length ? '還有 ' + o.no.length + ' 人沒回：' + o.no.join('、') : (o.cur ? '輪到 ' + o.cur + ' 簽核' : '大家都回了，請按「✓ 標成已完成」'); }
+function overdueNotify_() {
+  var res = { push: 0, mail: 0, works: 0 };
+  try {
+    listCacheClear_();
+    var rows = appWork_({}, '系統').data.rows, G = appGroups_(), L = overdueList_(rows, G), tdy = today_();
+    res.works = L.length;
+    var by = {}; L.forEach(function (o) { (by[odWhoKey_(o)] = by[odWhoKey_(o)] || []).push(o); });
+    /* 推播（每天） */
+    if (L.length) {
+      var mine = function (s) { return L.filter(function (o) { return odSubMatch_(s, o); }); };
+      res.push = pushTo_(function (s) { return mine(s).length > 0; }, '⚠️ 你交辦的工作已過期',
+        function (s) { var a = mine(s); if (a.length === 1) return '「' + a[0].w.item + '」' + odLine_(a[0]); var ok = a.filter(function (o) { return !o.no.length && !o.cur; }).length; return a.length + ' 件已過期' + (ok ? '，其中 ' + ok + ' 件大家都回了、請按「✓ 標成已完成」' : '') + '；點開看誰還沒回'; },
+        function (s) { var a = mine(s); return a.length === 1 ? a[0].w.work_id : ''; }, 'od-' + tdy);
+    }
+    /* Email（每件每個期限一次；同一天只跑一次） */
+    var pr = PropertiesService.getScriptProperties();
+    if (pr.getProperty('MAIL_OD_DAY') !== tdy) {
+      var book = mailBook_(), done = {}, live = {}, n = 0, miss = [];
+      Object.keys(pr.getProperties()).forEach(function (k) { if (k.indexOf('OD|') === 0) done[k] = 1; });
+      L.forEach(function (o) { live[odKey_(o)] = 1; });
+      Object.keys(by).forEach(function (k) {
+        var arr = by[k].filter(function (o) { return !done[odKey_(o)]; }), nm = by[k][0].cName, em = book[nm];
+        if (!arr.length) return; if (!em) { miss.push(nm); return; }
+        arr.sort(function (a, b) { return a.w.due_date < b.w.due_date ? -1 : 1; });
+        var li = arr.map(function (o) {
+          var st = o.no.length ? '<span style="color:#c0392b">還有 ' + o.no.length + ' 人沒回：' + mailEsc_(o.no.join('、')) + '</span>' : (o.cur ? '<span style="color:#c0392b">輪到 ' + mailEsc_(o.cur) + ' 簽核</span>' : '<span style="color:#1e8449;font-weight:bold">✅ 大家都回了 → 請打開按「✓ 標成已完成」</span>');
+          return '<li style="margin:8px 0"><a href="' + mailEsc_(APP_URL + '#w=' + encodeURIComponent(o.w.work_id)) + '" style="color:#1f8a8a;font-weight:bold">' + mailEsc_(o.w.item) + '</a><br><span style="color:#666;font-size:13px">期限 ' + mailEsc_(o.w.due_date) + '（已過期）' + (o.yes.length ? '｜已回 ' + o.yes.length + ' 人' : '') + '</span><br>' + st + '</li>';
+        }).join('');
+        var inner = '<p style="margin:0 0 6px">' + mailEsc_(nm) + ' 你好，你交辦的下面這些工作已經超過完成期限，請檢查：</p>' +
+          '<p style="margin:0 0 6px">① 還有人沒回覆 → 提醒他們（或修改期限）<br>② 大家都回了 → 打開工作按「✓ 標成已完成」</p>' +
+          '<ul style="padding-left:20px;margin:0 0 12px">' + li + '</ul>';
+        var ok = mailSend_([em], '【工作已過期】你交辦的 ' + arr.length + ' 件工作請檢查回覆、完成的請按完成', mailWrap_('⚠️ 你交辦的工作已過期', inner, APP_URL, '打開工作清單'), 'od');
+        res.mail += ok;
+        if (ok) { var mk = {}; arr.forEach(function (o) { mk[odKey_(o)] = tdy; }); pr.setProperties(mk); n++; }
+      });
+      var gone = Object.keys(done).filter(function (k) { return !live[k]; }); gone.forEach(function (k) { pr.deleteProperty(k); });
+      pr.setProperty('MAIL_OD_DAY', tdy);
+      log_('Email', 'mailOverdue', 'od', true, '過期通知發的人：' + L.length + ' 件｜寄 ' + res.mail + ' 位' + (miss.length ? '｜Email 沒有：' + miss.join('、') : '') + (gone.length ? '｜清紀錄 ' + gone.length : ''));
+    }
+  } catch (e) { log_('Email', 'overdueNotify', 'od', false, errMsg_(e)); }
+  return res;
+}
+function odKey_(o) { return 'OD|' + o.w.work_id + '|' + o.w.due_date; }
+/* 試算（不送不寄）：體驗中心密碼；回過期工作、發的人、誰沒回 */
+ACTIONS.appOverdueDry = function (p) {
+  var w = appWho_(p); if (!w.hq) throw fail_('只有體驗中心可以試算', 'deny');
+  listCacheClear_();
+  var L = overdueList_(appWork_({}, '系統').data.rows, appGroups_());
+  return { id: 'od', data: { list: L.map(function (o) { return { work_id: o.w.work_id, item: o.w.item, due: o.w.due_date, creator: o.cName, as: o.cAs, no: o.no, yes: o.yes.length, cur: o.cur }; }) }, msg: '過期試算 ' + L.length + ' 件' };
+};
+OPEN.appOverdueDry = 1;
 /* 測試：體驗中心登入後，寄一封測試信給自己（名字要在 dim_app_email）或帶 to_name 指定人；dry＝只算收件人、不寄 */
 function appMailTest_(p) {
   var w = appWho_(p); if (!w.hq) throw fail_('只有體驗中心可以測試寄信', 'deny');
