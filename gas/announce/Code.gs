@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v18.8';   // 2026-12-03 v18.8：新 GET 動作 htmlView&id=（經營者：「回覆的 HTML 檔打開是程式碼，應該是網頁」）——只讀根資料夾「工作附檔／工作討論附檔／附檔」底下的 .html／.htm（≤5MB），回 {name, html}，給前端 html-view.html 用 iframe 顯示成網頁；其他檔一律拒絕。v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v19';   // 2026-12-01 v19：交辦對象新增「指定人員（依簽核順序）」——targets.seq 依序簽核；輪到的人才看得到、收到通知；按「✓ 簽核」才輪下一位；可退回給發的人（要寫原因），發的人修改後重新送出從第 1 位重簽；簽核狀態存 fact_work 第 24 欄 flow。v18.8（2026-12-03）：新 GET 動作 htmlView&id=（經營者：「回覆的 HTML 檔打開是程式碼，應該是網頁」）——只讀根資料夾「工作附檔／工作討論附檔／附檔」底下的 .html／.htm（≤5MB），回 {name, html}，給前端 html-view.html 用 iframe 顯示成網頁；其他檔一律拒絕。v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。 v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -406,6 +406,7 @@ function workView_(r) {
     progress: r.progress, importance: r.importance, origin: r.origin, text: r.content_text, html: str_(r.content_html_1) + str_(r.content_html_2), updated_at: r.updated_at,
     created_at: r.created_at, creator_store: r.creator_store || '',
     targets: (function () { try { return r.targets ? JSON.parse(r.targets) : null; } catch (e) { return null; } })(),
+    flow: (function () { try { return r.flow ? JSON.parse(r.flow) : null; } catch (e) { return null; } })(),   /* v19 */
     att: (function () { try { var a = r.att ? JSON.parse(r.att) : null; if (a && a.files) a.files = a.files.map(function (f) { return { aid: f.aid, name: f.name, size: f.size, mime: f.mime, url: f.url }; }); return a; } catch (e) { return null; } })() };   /* v11：交辦對象、附件 */   /* v10：加 created_at、creator_store（手機 App 判斷「我發的」與能不能改） */
 }
 function workList_(p, who) {
@@ -1225,7 +1226,7 @@ function promoAttDel_(p, who) {
  *   轉交：修改交辦對象時，自動在留言留一則「系統紀錄」（加了誰、拿掉誰）。
  *   出貨中心可登入（as＝'dc'，dim_auth purchase_dc）。
  * --------------------------------------------------------------------- */
-TABS.fact_work.push('creator_store', 'targets', 'att');
+TABS.fact_work.push('creator_store', 'targets', 'att', 'flow');   /* v19：flow＝依序簽核狀態 JSON {at, done:[{n,ts}], back:{n,ts,why}|null, round} */
 TABS.dim_app_group = ['group', 'name', 'sort', 'updated_at', 'updated_by'];
 TABS.dim_app_staff = ['unit', 'name', 'role', 'active', 'updated_at', 'updated_by'];
 ACTIONS.appAuth = appAuth_; ACTIONS.appWork = appWorkMine_; ACTIONS.appWorkSave = appWorkSave_; ACTIONS.appWorkDel = appWorkDel_;
@@ -1406,11 +1407,11 @@ function appStaffSave_(p) {
 /* ===== 工作 ===== */
 /* fact_work 補第 21～23 欄表頭（先備份）。呼叫端已拿到腳本鎖 */
 function appWorkCols_() {
-  var cc = CacheService.getScriptCache(); if (cc.get('appcols:ok')) return;   /* v17：表頭檢查過就 6 小時不再讀 */
+  var cc = CacheService.getScriptCache(); if (cc.get('appcols:ok2')) return;   /* v19：加 flow 欄，換暫存鍵 */   /* v17：表頭檢查過就 6 小時不再讀 */
   var ss = ss_(), sh = ss.getSheetByName('fact_work'), H = TABS.fact_work, need = [];
   var cur = sh.getRange(1, 1, 1, Math.min(sh.getMaxColumns(), H.length)).getValues()[0].map(function (x) { return String(x).trim(); });
   for (var i = 20; i < H.length; i++) { if (cur[i] === H[i]) continue; if (cur[i]) throw fail_('fact_work 第 ' + (i + 1) + ' 欄表頭是「' + cur[i] + '」，應為「' + H[i] + '」，停止寫入', 'setup'); need.push(i); }
-  if (!need.length) { try { cc.put('appcols:ok', '1', 21600); } catch (ce) { } return; }
+  if (!need.length) { try { cc.put('appcols:ok2', '1', 21600); } catch (ce) { } return; }
   var bk = 'backup_fact_work_' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd') + '_v11';
   if (!ss.getSheetByName(bk)) sh.copyTo(ss).setName(bk);
   if (sh.getMaxColumns() < H.length) sh.insertColumnsAfter(sh.getMaxColumns(), H.length - sh.getMaxColumns());
@@ -1429,7 +1430,7 @@ function appTargets_(x) {
   x = x || {};
   var names = function (a, max) { a = (Array.isArray(a) ? a : []).map(function (v) { return cleanTxt_(v, APP_NAME_MAX).replace(/\s+/g, ' ').trim(); }).filter(Boolean); return a.filter(function (v, i) { return a.indexOf(v) === i; }).slice(0, max); };
   var t = { all: x.all ? 1 : 0, stores: (Array.isArray(x.stores) ? x.stores : []).map(Number).filter(function (n) { return STORE_DEF.some(function (s) { return s[0] === n; }); }),
-    groups: names(x.groups, 10), people: names(x.people, 60) };
+    groups: names(x.groups, 10), people: names(x.people, 60), seq: names(x.seq, 20) };   /* v19：seq＝依簽核順序 */
   t.stores = t.stores.filter(function (n, i) { return t.stores.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
   if (t.all) t.stores = [];
   return t;
@@ -1439,10 +1440,11 @@ function appTargetsText_(t) {
   t.stores.forEach(function (n) { a.push(n + '號店'); });
   t.groups.forEach(function (g) { a.push(g); });
   t.people.forEach(function (n) { a.push(n); });
+  if (t.seq && t.seq.length) a.push('依序簽核：' + t.seq.join('→'));   /* v19 */
   return a.join('、');
 }
 function appTargetsDiff_(o, n) {
-  var tx = function (t) { var a = []; if (t.all) a.push('全體店長'); t.stores.forEach(function (s) { a.push(s + '號店'); }); t.groups.forEach(function (g) { a.push('群組' + g); }); t.people.forEach(function (p) { a.push(p); }); return a; };
+  var tx = function (t) { var a = []; if (t.all) a.push('全體店長'); t.stores.forEach(function (s) { a.push(s + '號店'); }); t.groups.forEach(function (g) { a.push('群組' + g); }); t.people.forEach(function (p) { a.push(p); }); if (t.seq && t.seq.length) a.push('依序簽核 ' + t.seq.join('→')); return a; };
   var A = tx(o), B = tx(n), add = B.filter(function (x) { return A.indexOf(x) < 0; }), del = A.filter(function (x) { return B.indexOf(x) < 0; });
   return { add: add, del: del };
 }
@@ -1468,11 +1470,20 @@ function appWorkSave_(p) {
   var tg = null, diff = null;
   if (x.targets) {
     tg = appTargets_(x.targets);
-    if (!tg.all && !tg.stores.length && !tg.groups.length && !tg.people.length) throw fail_('請選交辦對象', 'invalid');
+    if (!tg.all && !tg.stores.length && !tg.groups.length && !tg.people.length && !tg.seq.length) throw fail_('請選交辦對象', 'invalid');
     o.targets = JSON.stringify(tg); o.owner = appTargetsText_(tg).slice(0, APP_OWNER_MAX);
     if (row) { var old = appTargets_(appParseJson_(row.targets, null) || { people: owners_(row.owner) }); diff = appTargetsDiff_(old, tg); if (!diff.add.length && !diff.del.length) diff = null; }
   } else if (x.owner !== undefined) {
     o.owner = cleanTxt_(x.owner, APP_OWNER_MAX).replace(/\s+/g, ' ').trim();
+  }
+  /* v19：依序簽核——新工作從第 1 位開始；修改時簽核名單變了、或被退回後再存＝重新送出（從第 1 位重簽） */
+  var flowRestart = false;
+  if (tg) {
+    var oldFlow = row ? appParseJson_(row.flow, null) : null, oldSeq = row ? (appTargets_(appParseJson_(row.targets, null) || {}).seq || []) : [];
+    if (!tg.seq.length) o.flow = '';
+    else if (!row || !oldFlow || oldFlow.back || JSON.stringify(oldSeq) !== JSON.stringify(tg.seq)) {
+      o.flow = JSON.stringify({ at: 0, done: [], back: null, round: ((oldFlow && oldFlow.round) || 0) + 1 }); flowRestart = true;
+    }
   }
   if (x.text !== undefined && x.text !== null) {
     var text = cleanTxt_(x.text, APP_TEXT_MAX + 50).replace(/\r\n?/g, '\n').trim();
@@ -1504,12 +1515,16 @@ function appWorkSave_(p) {
   /* v12 推播＋v13 Email：新工作送全部交辦對象；轉交／加人只送新加的。
      v17：App 帶 pushLater＝先回應，推播與寄信由 App 另外呼叫 appWorkPush（發工作不用等通知送完）；沒帶照舊當場送 */
   var job = null;
-  if (tg && !row) job = { id: id, item: item, tg: tg, by: by, as: w.key, name: name, due: due, imp: imp, text: o.content_text, tr: false };
+  var seqFirst = (tg && flowRestart && tg.seq.length) ? [tg.seq[0]] : [];   /* v19：依序簽核只通知輪到的第 1 位 */
+  if (tg && !row) job = { id: id, item: item, tg: { all: tg.all, stores: tg.stores, groups: tg.groups, people: tg.people.concat(seqFirst.filter(function (n) { return tg.people.indexOf(n) < 0; })) }, by: by, as: w.key, name: name, due: due, imp: imp, text: o.content_text, tr: false };
   else if (tg && diff) {
     var oldTg = appTargets_(appParseJson_(row.targets, null) || { people: owners_(row.owner) }),
       addTg = { all: tg.all && !oldTg.all ? 1 : 0, stores: tg.stores.filter(function (s) { return oldTg.stores.indexOf(s) < 0; }), groups: tg.groups.filter(function (s) { return oldTg.groups.indexOf(s) < 0; }), people: tg.people.filter(function (s) { return oldTg.people.indexOf(s) < 0; }) };
+    seqFirst.forEach(function (n) { if (addTg.people.indexOf(n) < 0) addTg.people.push(n); });
     if (addTg.all || addTg.stores.length || addTg.groups.length || addTg.people.length)
       job = { id: id, item: item, tg: addTg, by: by, as: w.key, name: name, due: due || row.due_date, imp: imp || row.importance, text: row.content_text, tr: true };
+  } else if (tg && row && seqFirst.length) {   /* v19：退回後重新送出（交辦對象沒變）→ 通知第 1 位 */
+    job = { id: id, item: item, tg: { all: 0, stores: [], groups: [], people: seqFirst }, by: by, as: w.key, name: name, due: due || row.due_date, imp: imp || row.importance, text: row.content_text, tr: true };
   }
   var pushKey = '';
   if (job && p.pushLater) {
@@ -1519,7 +1534,7 @@ function appWorkSave_(p) {
   if (job && !pushKey) appWorkNotify_(job);
   var view = null;
   if (!row) { view = workView_(o); view.discuss = []; }
-  return { id: id, data: { work_id: id, updated_at: o.updated_at, push: pushKey, work: view }, msg: (row ? '手機改工作：' : '手機發工作：') + item + '｜' + by + (diff ? '｜交辦對象 +' + diff.add.join('、') + ' -' + diff.del.join('、') : '') };
+  return { id: id, data: { work_id: id, updated_at: o.updated_at, push: pushKey, work: view }, msg: (row ? '手機改工作：' : '手機發工作：') + item + '｜' + by + (flowRestart ? '｜依序簽核第 ' + (o.flow ? JSON.parse(o.flow).round : 1) + ' 輪開始' : '') + (diff ? '｜交辦對象 +' + diff.add.join('、') + ' -' + diff.del.join('、') : '') };
 }
 /* v17：送新工作／轉交的推播與 Email（appWorkSave 當場送，或 App 存好後另外呼叫 appWorkPush） */
 function appWorkNotify_(j) {
@@ -1632,8 +1647,15 @@ function appPushSetup_(p) {
 /* ===== 誰算交辦對象、誰還沒回（跟 App 畫面同一套規則） ===== */
 function appNameMatch_(a, b) { a = String(a || '').trim(); b = String(b || '').trim(); if (!a || !b) return false; if (a === b) return true; return (a.length >= 2 && b.indexOf(a) >= 0) || (b.length >= 2 && a.indexOf(b) >= 0); }
 function appStoreOfRole_(r) { var m = String(r || '').match(/^(\d{1,2})號店/); return m ? Number(m[1]) : 0; }
+/* v19：依序簽核——看得到的人＝已簽的＋輪到的（退回時停在退回的人）；全部簽完＝全部看得到 */
+function appFlowOf_(w) { var f = w.flow; if (typeof f === 'string') f = appParseJson_(f, null); return f && typeof f === 'object' ? f : null; }
+function appSeqVis_(seq, f) { if (!seq || !seq.length) return []; var at = f ? Math.max(0, Number(f.at) || 0) : 0; return seq.slice(0, Math.min(at + 1, seq.length)); }
+function appFlowCur_(w) {   /* 現在輪到誰簽（退回中／簽完／沒有依序簽核＝''） */
+  var seq = (w.targets && typeof w.targets === 'object' && w.targets.seq) || [], f = appFlowOf_(w);
+  if (!seq.length || !f || f.back) return ''; var at = Number(f.at) || 0; return at < seq.length ? seq[at] : '';
+}
 function appTgOf_(w, G) {
-  if (w.targets && typeof w.targets === 'object') return { all: !!w.targets.all, stores: w.targets.stores || [], groups: w.targets.groups || [], people: w.targets.people || [] };
+  if (w.targets && typeof w.targets === 'object') return { all: !!w.targets.all, stores: w.targets.stores || [], groups: w.targets.groups || [], people: w.targets.people || [], seqVis: appSeqVis_(w.targets.seq || [], appFlowOf_(w)) };
   var t = { all: false, stores: [], groups: [], people: [] };
   owners_(w.owner).forEach(function (o) { var m = o.match(/^(\d{1,2})(號店|店)$/); if (o === '全體店長') t.all = true; else if (m) t.stores.push(Number(m[1])); else if (G[o]) t.groups.push(o); else t.people.push(o); });
   return t;
@@ -1642,6 +1664,7 @@ function appHit_(tg, G, who) {   /* who＝{as, name} */
   var st = Number(who.as) || 0;
   if (st && (tg.all || tg.stores.indexOf(st) >= 0)) return true;
   if (tg.people.some(function (n) { return appNameMatch_(n, who.name); })) return true;
+  if ((tg.seqVis || []).some(function (n) { return appNameMatch_(n, who.name); })) return true;   /* v19 */
   return tg.groups.some(function (g) { return (G[g] || []).some(function (n) { return appNameMatch_(n, who.name); }); });
 }
 function appRepliedBy_(w, who) {
@@ -1653,7 +1676,12 @@ function appRepliedBy_(w, who) {
   });
 }
 function appPendingFor_(rows, G, who) {
-  return rows.filter(function (w) { return w.progress !== '已完成' && w.progress !== '暫停' && appHit_(appTgOf_(w, G), G, who) && !appRepliedBy_(w, who); });
+  return rows.filter(function (w) {
+    if (w.progress === '已完成' || w.progress === '暫停') return false;
+    var cur = appFlowCur_(w); if (cur && appNameMatch_(cur, who.name)) return true;   /* v19：輪到我簽＝待處理（不看有沒有留言） */
+    var tg = appTgOf_(w, G); tg.seqVis = [];   /* 依序簽核的人不用「回覆」，簽了就好 */
+    return appHit_(tg, G, who) && !appRepliedBy_(w, who);
+  });
 }
 function appGroups_() { var g = {}; appSheet_('dim_app_group').rows.forEach(function (x) { if (x.group && x.name) (g[x.group] = g[x.group] || []).push(x.name); }); return g; }
 
@@ -1694,7 +1722,7 @@ function pushNewWork_(wid, item, tgAdd, by, byAs, byName, due, isTransfer) {
 function pushReply_(wid, author, role) {
   try {
     var w = load_('fact_work', true).rows.filter(function (x) { return x.work_id === wid && x.deleted !== 'Y'; })[0]; if (!w || /系統紀錄/.test(role || '')) return 0;
-    var G = appGroups_(), tg = appTgOf_({ targets: appParseJson_(w.targets, null), owner: w.owner }, G);
+    var G = appGroups_(), tg = appTgOf_({ targets: appParseJson_(w.targets, null), owner: w.owner, flow: w.flow }, G);
     var cName = String(w.creator || '').replace(/（.*$/, '').trim(), cAs = String(w.creator_store || '');
     var byCreator = appNameMatch_(author, cName) && (!cAs || appStoreOfRole_(role) === Number(cAs) || /體驗中心|出貨中心|管理者/.test(role || '') || cAs === 'hq' || cAs === 'dc' || cAs === 'admin');
     var rAs = appStoreOfRole_(role) || (/體驗中心/.test(role || '') ? 'hq' : (/出貨中心/.test(role || '') ? 'dc' : (/管理者/.test(role || '') ? 'admin' : '')));
@@ -1828,6 +1856,7 @@ function mailDueDaily_() {
     rows.forEach(function (w) {
       if (!w.due_date || w.due_date > tmr || w.progress === '已完成' || w.progress === '暫停') return;
       mailPeopleOf_(appTgOf_(w, G), G).forEach(function (x) { if (!cand[x.name] || x.as) cand[x.name] = x; });
+      var fc = appFlowCur_(w); if (fc && !cand[fc]) cand[fc] = { name: fc, as: '' };   /* v19：輪到簽核的人也要提醒 */
     });
     Object.keys(cand).forEach(function (nm) {
       var who = cand[nm], em = book[nm]; if (!em) return;
@@ -2060,5 +2089,75 @@ function appPinReset_(p) {
   put_(R.t, R.row._row, { hash: '', salt: '', ver: String((Number(R.row.ver) || 0) + 1), updated_at: now_(), updated_by: (who || '管理者') + '（管理者重設）' });
   CacheService.getScriptCache().remove('pin:vers'); pinNamesClear_();
   return { id: target, data: { name: target }, msg: '重設個人密碼：' + target + '｜' + (who || '管理者') };
+}
+
+/* ---------------------------------------------------------------------
+ * v19（2026-12-01，經營者：「指定人員依簽核順序：讓第 1 個人簽完，纔可以讓第 2 個人籤…」→ 按「✓ 簽核」才算、輪到才看得到、可退回給發的人）
+ *   appWorkSign {work_id, ok:1} ＝輪到的人簽核 → 下一位收到推播＋Email；全部簽完通知發的人。
+ *   appWorkSign {work_id, ok:0, why} ＝退回（原因必填）→ 流程停住、通知發的人；發的人按「重新送出簽核」或修改存檔 → 從第 1 位重簽（round+1）。
+ *   每次簽核／退回都留一則留言（role＝單位・簽核），所以留言區看得到誰什麼時候簽、退回原因。
+ * --------------------------------------------------------------------- */
+ACTIONS.appWorkSign = appWorkSign_; OPEN.appWorkSign = 1; WRITES.appWorkSign = 1;
+ACTIONS.appWorkResend = appWorkResend_; OPEN.appWorkResend = 1; WRITES.appWorkResend = 1;
+function appWorkSign_(p) {
+  var w = appWho_(p), name = appName_(p), by = name + '（' + w.label + '）';
+  appWorkCols_();
+  var id = str_(p.work_id), row = id ? workRowLite_(id) : null;
+  if (!row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
+  var tg = appTargets_(appParseJson_(row.targets, null) || {}), seq = tg.seq || [], f = appParseJson_(row.flow, null);
+  if (!seq.length || !f) throw fail_('這件工作沒有依序簽核', 'invalid');
+  if (row.progress === '已完成' || row.progress === '暫停') throw fail_('這件工作已' + row.progress + '，不能簽核', 'invalid');
+  var at = Number(f.at) || 0, cur = at < seq.length ? seq[at] : '';
+  if (f.back) throw fail_('這件工作已被退回，等發的人重新送出', 'invalid');
+  if (!cur) throw fail_('這件工作已經全部簽完', 'invalid');
+  if (!appNameMatch_(cur, name)) throw fail_('現在輪到「' + cur + '」簽核，不是你', 'deny');
+  var ok = !!Number(p.ok), why = cleanTxt_(p.why, 500).replace(/\r\n?/g, '\n').trim();
+  if (!ok && !why) throw fail_('退回要寫原因', 'invalid');
+  var ts = now_(), N = seq.length;
+  if (ok) { f.done = (f.done || []).concat([{ n: name, ts: ts }]); f.at = at + 1; }
+  else f.back = { n: name, ts: ts, why: why };
+  var t = sheetTail_('fact_work'), upd = { flow: JSON.stringify(f), updated_at: ts, updated_by: by };
+  if ((row.progress || '未開始') === '未開始') upd.progress = '進行中';
+  putCols_(t, row._row, upd, function (h) { return upd[h] !== undefined; });
+  var d = sheetTail_('fact_work_discuss');
+  putRow_(d, nextRow_(d), { work_id: id, author: name, ts: ts, role: w.label + '・簽核',
+    text: ok ? ('✓ 簽核（第 ' + (at + 1) + '／' + N + ' 位）' + (why ? '\n' + why : '')) : ('✗ 退回給發的人\n原因：' + why),
+    disc_id: 'G' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 900 + 100), att: '', src: 'app', deleted: '', deleted_at: '' });
+  try { CacheService.getScriptCache().remove('stat'); } catch (ce) { }
+  var cName = appCreatorName_(row), cAs = String(row.creator_store || ''), next = ok && f.at < N ? seq[f.at] : '';
+  try {
+    if (next) appSignNotify_(next, '', '✍️ 輪到你簽核：' + row.item, '第 ' + (f.at + 1) + '／' + N + ' 位｜' + name + ' 已簽｜交辦人：' + (row.creator || ''), id, row);
+    else appSignNotify_(cName, cAs, ok ? '✅ 簽核完成：' + row.item : '↩️ 被退回：' + row.item,
+      ok ? N + ' 位都簽完了（最後：' + name + '）' : name + ' 退回：' + why, id, row);
+  } catch (e) { log_('推播', 'appWorkSign', id, false, errMsg_(e)); }
+  var view = workView_(Object.assign({}, row, upd)); view.discuss = discOf_(id);
+  return { id: id, data: { work: view }, msg: (ok ? '簽核 ' + (at + 1) + '/' + N : '退回') + '：' + row.item + '｜' + by + (why && !ok ? '｜' + why : '') };
+}
+/* 發的人：退回後重新送出（不用改內容）→ 從第 1 位重簽 */
+function appWorkResend_(p) {
+  var w = appWho_(p), name = appName_(p), by = name + '（' + w.label + '）';
+  var id = str_(p.work_id), row = id ? workRowLite_(id) : null;
+  if (!row) throw fail_('找不到這件工作（可能已刪除）', 'notfound');
+  if (!appCanEdit_(w, row, name)) throw fail_('只有發這件工作的人能重新送出', 'deny');
+  var tg = appTargets_(appParseJson_(row.targets, null) || {}), f = appParseJson_(row.flow, null);
+  if (!tg.seq.length || !f || !f.back) throw fail_('這件工作沒有被退回', 'invalid');
+  var nf = { at: 0, done: [], back: null, round: (Number(f.round) || 1) + 1 }, ts = now_();
+  var t = sheetTail_('fact_work'), upd = { flow: JSON.stringify(nf), updated_at: ts, updated_by: by };
+  putCols_(t, row._row, upd, function (h) { return upd[h] !== undefined; });
+  var d = sheetTail_('fact_work_discuss');
+  putRow_(d, nextRow_(d), { work_id: id, author: name, ts: ts, role: w.label + '・系統紀錄', text: '重新送出簽核（第 ' + nf.round + ' 輪，從 ' + tg.seq[0] + ' 開始）',
+    disc_id: 'S' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 900 + 100), att: '', src: 'app', deleted: '', deleted_at: '' });
+  try { appSignNotify_(tg.seq[0], '', '✍️ 輪到你簽核：' + row.item, '重新送出（第 ' + nf.round + ' 輪）｜交辦人：' + (row.creator || ''), id, row); } catch (e) { log_('推播', 'appWorkResend', id, false, errMsg_(e)); }
+  var view = workView_(Object.assign({}, row, upd)); view.discuss = discOf_(id);
+  return { id: id, data: { work: view }, msg: '重新送出簽核：' + row.item + '｜' + by };
+}
+/* 通知一個人（推播＋Email）；as 有給就只推那個單位登入的手機 */
+function appSignNotify_(nm, as, title, body, wid, row) {
+  pushTo_(function (s) { return appNameMatch_(s.name, nm) && (!as || String(s.as) === String(as)); }, title, body, wid, 'g' + wid);
+  var em = mailBook_()[nm]; if (!em) { log_('Email', 'mail', wid, false, '簽核通知｜Email 沒有：' + nm); return; }
+  var inner = '<p style="margin:0 0 10px">' + mailEsc_(nm) + ' 你好，</p><p style="margin:0 0 8px;font-weight:bold">' + mailEsc_(title) + '</p><p style="margin:0;color:#444">' + mailEsc_(body) + '</p>' +
+    (row && row.due_date ? '<p style="margin:8px 0 0;color:#666;font-size:13px">期限 ' + mailEsc_(row.due_date) + '</p>' : '');
+  var n = mailSend_([em], title, mailWrap_(title, inner, APP_URL + '#w=' + encodeURIComponent(wid), '打開工作'), wid);
+  log_('Email', 'mail', wid, true, '簽核通知｜寄 ' + n + ' 位：' + nm);
 }
 
