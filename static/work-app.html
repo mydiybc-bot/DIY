@@ -167,10 +167,19 @@ textarea{min-height:96px;resize:vertical}
 .selc span a{color:var(--red);text-decoration:none;margin-left:4px;padding:0 4px}
 .flist{font-size:14px;margin-top:6px}.flist div{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)}
 .flist div span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flist a{color:var(--red);text-decoration:none}
-.watt{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:6px}
-.watt a{display:block;border:1px solid var(--border);border-radius:10px;overflow:hidden;text-decoration:none;color:var(--text);font-size:12px;background:var(--card)}
-.watt a .ic{height:72px;display:flex;align-items:center;justify-content:center;font-size:30px;background:var(--tint)}
-.watt a .nm{padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 2026-12-03 經營者：附件在手機上太佔空間 → 大方塊改成一行一個的精簡清單，超過 3 個先收起 */
+.watt{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.watt a{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:10px;padding:7px 10px;text-decoration:none;color:var(--text);font-size:14px;background:var(--card)}
+.watt a .ic{flex:none;font-size:18px;line-height:1}
+.watt a .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.watt a .go{flex:none;color:var(--main);font-size:13px;font-weight:700}
+.watt a.more{display:none}.watt.open a.more{display:flex}
+.xbtn{display:block;width:100%;margin-top:8px;border:1px dashed var(--border);background:transparent;border-radius:10px;padding:7px;color:var(--main);font-size:14px;font-weight:700}
+/* 2026-12-03 經營者：工作內容在手機上太佔空間 → 平常只露前幾行（淡出），按「展開全文」才全部打開；短內容不受影響 */
+.content .cin{max-height:170px;overflow:hidden;position:relative}
+.content .cin::after{content:"";position:absolute;left:0;right:0;bottom:0;height:48px;background:linear-gradient(rgba(255,255,255,0),var(--card))}
+.content.open .cin{max-height:none}.content.open .cin::after,.content.short .cin::after,.content.short .xbtn{display:none}
+.content.short .cin{max-height:none}
 .names{display:flex;flex-wrap:wrap;gap:8px}.names button{border:1px solid var(--border);background:var(--card);border-radius:12px;padding:10px 14px;font-size:16px}
 .names button small{display:block;font-size:11px;color:var(--muted)}.names button.on{border-color:var(--main);background:var(--tint);font-weight:700}
 .adm textarea{min-height:70px}.adm h3{font-size:16px;margin:18px 0 6px}
@@ -794,7 +803,7 @@ function renderDetail(w){
     (rs.length?'<div class="sec" style="margin-top:12px">回覆狀況 <span class="sub">已回 '+rs.filter(function(x){return x.ok;}).length+'/'+rs.length+'（以留言判斷）</span></div><div class="chips">'+
       rs.map(function(x){ return '<span class="chip '+(x.ok?'ok':'wait')+'">'+(x.ok?'✓ ':'… ')+esc(x.who)+'</span>'; }).join('')+'</div>':'')+
     '</div>'+
-    (html?'<div class="sec">工作內容</div><div class="card content">'+html+'</div>':'')+
+    (html?'<div class="sec">工作內容</div><div class="card content'+(S.cexp===w.work_id?' open':'')+'" id="dCont"><div class="cin">'+html+'</div><button type="button" class="xbtn" data-act="cexp">'+(S.cexp===w.work_id?'收起 ▴':'展開全文 ▾')+'</button></div>':'')+
     signHtml(w)+attHtml(w)+uplHtml(w)+
     (canEdit(w)?'<div class="btns">'+
       (w.progress!=='已完成'?'<button class="btn sec2" data-act="done">✓ 標成已完成</button>':'<button class="btn sec2" data-act="reopen">改回進行中</button>')+
@@ -823,8 +832,12 @@ function renderDetail(w){
   var keepText = $('rText') ? $('rText').value : '';
   $('dBody').innerHTML = h;
   if (keepText) $('rText').value = keepText;
+  fitCont();
   showFiles();
 }
+/* 工作內容夠短（不用收）就拿掉「展開全文」；內文圖片載入後再量一次 */
+function fitCont(k){ var c=$('dCont'); if (!c) return; var i=c.querySelector('.cin'); if (!i.offsetParent) { k=(k||0)+1; if (k<60) requestAnimationFrame(function(){ fitCont(k); }); return; } c.classList.toggle('short', i.scrollHeight<=190); }  /* 畫面還沒顯示時量不到高度 → 等顯示後再量 */
+$('dBody').addEventListener('load', function(e){ if (e.target.tagName==='IMG' && e.target.closest('#dCont')) fitCont(); }, true);
 $('dBody').addEventListener('change', function(e){ if (e.target.id==='rFile') { addFiles(e.target.files); e.target.value=''; } });
 $('dBody').addEventListener('click', function(e){
   if (e.target.id==='rSend') return sendReply();
@@ -835,6 +848,10 @@ $('dBody').addEventListener('click', function(e){
   var b = e.target.closest('[data-act]'); if (!b) return;
   var w = byId(S.open); if (!w) return;
   var a = b.getAttribute('data-act');
+  if (a==='cexp' || a==='aexp') { var k=a==='cexp'?'cexp':'aexp', on=S[k]!==w.work_id; S[k]=on?w.work_id:null;
+    var box = a==='cexp' ? $('dCont') : b.previousElementSibling; if (box) box.classList.toggle('open', on);
+    var n=(w.att&&w.att.files||[]).length; b.textContent = on ? '收起 ▴' : (a==='cexp' ? '展開全文 ▾' : '顯示全部 '+n+' 個 ▾');
+    if (!on && a==='cexp') $('dCont').scrollIntoView({ block:'nearest' }); return; }
   if (a==='uplok') { w.upl=null; renderDetail(w); return; }
   if (a==='uplretry') { var bf=(w.upl&&w.upl.bad||[]).filter(function(b){ return b.f; }).map(function(b){ return b.f; }); w.upl=null; if (bf.length) bgUpload(w.work_id, bf, []); else renderDetail(w); return; }
   if (upBusy(w) && a!=='del') { toast('附件還在上傳，傳完再改'); return; }
@@ -875,7 +892,8 @@ function attHtml(w){
   if (!fs.length && !(a && a.note)) return '';
   return '<div class="sec">📎 附件 <span class="sub">'+fs.length+' 個</span></div><div class="card">'+
     (a && a.note ? '<div style="margin-bottom:6px">'+esc(a.note)+'</div>' : '')+
-    '<div class="watt">'+fs.map(function(f){ return '<a href="'+esc(attHref(f))+'" target="_blank" rel="noopener"><div class="ic">'+fileIcon(f.mime,f.name)+'</div><div class="nm">'+esc(f.name)+'</div></a>'; }).join('')+'</div></div>';
+    '<div class="watt'+(S.aexp===w.work_id?' open':'')+'">'+fs.map(function(f,i){ return '<a'+(i>=3?' class="more"':'')+' href="'+esc(attHref(f))+'" target="_blank" rel="noopener"><span class="ic">'+fileIcon(f.mime,f.name)+'</span><span class="nm">'+esc(f.name)+'</span><span class="go">開啟 ›</span></a>'; }).join('')+'</div>'+
+    (fs.length>3?'<button type="button" class="xbtn" data-act="aexp">'+(S.aexp===w.work_id?'收起 ▴':'顯示全部 '+fs.length+' 個 ▾')+'</button>':'')+'</div>';
 }
 $('dShare').addEventListener('click', function(){
   var u = location.href.split('#')[0].split('?')[0] + '#w=' + encodeURIComponent(S.open||'');
