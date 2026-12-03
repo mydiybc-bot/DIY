@@ -30,7 +30,7 @@
  * v5.2（2026-10-07 傍晚，經營者「從 104 點連結開留言區太久」）：workList 結果放 CacheService 5 分鐘（鍵帶 ann:ver，任何寫入含留言做完就換版本＝失效），
  *       bundle 也吃同一份。直接改試算表（不經本 API）→ 工作清單最多 5 分鐘後才看到。回傳欄位不變。
  */
-var VERSION = 'announce-api-v18.7';   // 2026-12-01 v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
+var VERSION = 'announce-api-v18.8';   // 2026-12-03 v18.8：新 GET 動作 htmlView&id=（經營者：「回覆的 HTML 檔打開是程式碼，應該是網頁」）——只讀根資料夾「工作附檔／工作討論附檔／附檔」底下的 .html／.htm（≤5MB），回 {name, html}，給前端 html-view.html 用 iframe 顯示成網頁；其他檔一律拒絕。v18.7：有人回覆（不是發工作的人、不是系統紀錄）→ 進度「未開始」自動改「進行中」；已完成／暫停不動。v18.6：管理者登入只限 APP_ADMINS 三人（林定嘉、張奕暘、許琇婷），其他名字用管理者密碼也進不去。v18.5：App ⚙︎ 名單維護（群組、體驗中心／出貨中心人員）只有管理者能改（經營者：「將這個名單維護放到只有管理者可以使用」）。v18.4：登入頁名單加速——appPinNames 帶 all:1 一次回全部單位的名字，結果暫存 10 分鐘（設定／重設密碼、新增單位時清掉）；前端存在手機，切換單位不用等。v18.3：體驗中心、出貨中心的 App 首次登入也用首次登入密碼（app_first）；用首次登入密碼時名字必須在該單位名單上（門市＝104 班表、體驗中心／出貨中心＝App 名單），防止拿共用密碼選別的單位。v18.2：門市在 App 第一次登入改用「首次登入密碼」（dim_auth app_first，12 店共用；前端帶 first:1 才驗這組，只驗一組、不兩組都試，免得權限中心錯誤次數鎖住）；沒帶 first 照舊驗店密碼（舊 App 相容）。v18.1：設好個人密碼後，登入只要「選單位→點名字→個人密碼」，不用單位密碼（登入憑證 tk 綁單位，所有動作可用 tk 代替單位密碼；第一次設定、名單沒有我、忘記密碼仍走單位密碼＋Email 驗證碼；只能用驗證過單位密碼的單位登入；連錯 10 次要用 Email 重設）。v18：App 個人密碼（選名字後要輸入自己的 4～6 位數字密碼；第一次與忘記時寄驗證碼到本人 Email；登入後發 90 天登入憑證 tk，所有用名字的動作改驗 tk；管理者可重設）。v17.2：Email 改一人一封、收件人直接寫本人（原本收件人寫 mydiybc、本人放密件副本，經營者信箱每封都收到一份）；到期提醒分「已過期還沒回覆」與「今天／明天到期」兩段，標題照實寫。2026-11-30 v17.1：到期提醒 Email 每件工作每人只寄一次（經營者：節省 Google 寄信用量；推播照舊每天）。v17（含 v16.1：附件與留言可上傳 html／htm，@32 已上線）：發工作加速（不整張讀、新增一次寫整列、推播與寄信改由 App 另外呼叫 appWorkPush；附件／刪除只找那一列）。   // 2026-11-30 v16：只有發出者本人能改／刪工作；留言寫入加速（只寫一列、推播改由 App 另外呼叫 discussPush）。v15：電腦版工作清單也鎖：bundle／workList 只有管理者密碼回全部、決策中心店身分回該店相關，其他不回工作。
 // v14：   // 2026-11-30 v14：App 只看自己相關的工作；「👑 管理者」登入（dim_auth work_admin）才看全部。
 // v13：   // 2026-11-30 v13：Email 通知（新工作／轉交寄給交辦對象；每天 09:30 到期提醒信）。
 // v12.1：   // 2026-11-26 晚 v12：手機推播（新工作、轉交、留言、每天 09:30 到期提醒；送件交給 diybc-training /api/push/send）
@@ -114,10 +114,32 @@ function doGet(e) {
     if (a === 'ping') res = { ok: true, data: pingData_() };
     else if (a === 'stat') res = { ok: true, data: stat_() };
     else if (a === 'active') res = { ok: true, data: active_({}, '訪客').data };
+    else if (a === 'htmlView') res = { ok: true, data: htmlView_(p.id) };   /* v18.8 */
     else res = { ok: false, msg: '讀公告內容請用 POST' };
   } catch (err) { res = { ok: false, msg: errMsg_(err) }; }
   res.act = a;
   return out_(res, p.callback);
+}
+/* v18.8（2026-12-03）：HTML 附件用網頁顯示。Drive 預覽只會把 .html 當純文字，前端 html-view.html 呼叫這裡拿原始內容，放進 sandbox iframe 顯示。
+   安全：只給 .html／.htm，且檔案一定要在 根資料夾/{工作附檔|工作討論附檔|附檔}/<編號>/ 底下（防拿任意檔案 ID 讀雲端硬碟其他檔）。 */
+var HTML_VIEW_DIRS = { '工作附檔': 1, '工作討論附檔': 1, '附檔': 1 };
+function htmlView_(id) {
+  id = String(id || '').trim();
+  if (!/^[\w-]{20,}$/.test(id)) throw fail_('檔案編號不對', 'invalid');
+  var f; try { f = DriveApp.getFileById(id); } catch (e) { throw fail_('找不到這個檔案', 'invalid'); }
+  var name = f.getName();
+  if (!/\.html?$/i.test(name)) throw fail_('只能用網頁方式開 .html 檔', 'invalid');
+  if (f.getSize() > 5 * 1024 * 1024) throw fail_('檔案超過 5MB，請下載後開啟', 'invalid');
+  var ok = false, ps = f.getParents();
+  while (!ok && ps.hasNext()) {
+    var d = ps.next(), gs = d.getParents();
+    while (!ok && gs.hasNext()) {
+      var g = gs.next();
+      if (HTML_VIEW_DIRS[g.getName()]) { var rs = g.getParents(); while (rs.hasNext()) if (rs.next().getId() === ROOT_FOLDER_ID) { ok = true; break; } }
+    }
+  }
+  if (!ok) throw fail_('這個檔案不是工作清單的附件', 'invalid');
+  return { name: name, html: f.getBlob().getDataAsString('UTF-8') };
 }
 function pingData_() { return { version: VERSION, now: now_(), ready: !!PropertiesService.getScriptProperties().getProperty('DB_ID') }; }
 var ACTIONS = { whoami: whoami_, list: list_, get: get_, save: save_, del: del_, upload: upload_, uploadImg: uploadImg_, attDel: attDel_,
