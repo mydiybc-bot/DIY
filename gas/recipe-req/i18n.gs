@@ -1333,7 +1333,8 @@ function i18nSnapPost_(body) {
 function i18nSnapPush_(force, deadline, done, only) {   /* only＝只推這個語言（2026-11-27，日文附中文後強制重推日文用） */
   var t0 = Date.now(); deadline = deadline || t0 + 270000; done = done || {};
   var L = i18nListData_().data, have = force ? {} : (i18nSnapPost_({ op: 'manifest' }).vers || {}), todo = [];
-  L.items.forEach(function (it) { I18N_LANGS.concat(['en']).forEach(function (l) { var k = it.id + '|' + l; if (only && l !== only) return; if (it.langs[l] === 'live' && it.ver[l] && have[k] !== it.ver[l] && !done[k + '|' + it.ver[l]]) todo.push({ id: it.id, lang: l, ver: it.ver[l] }); }); });
+  /* zh／zt（2026-12-03）：中文、中文測試版也進快照；伺服器 i18n_snap.py 的 LANGS 要先有，否則整批被擋 */
+  L.items.forEach(function (it) { I18N_LANGS.concat(['en', 'zh', 'zt']).forEach(function (l) { var k = it.id + '|' + l; if (only && l !== only) return; if (it.langs[l] === 'live' && it.ver[l] && have[k] !== it.ver[l] && !done[k + '|' + it.ver[l]]) todo.push({ id: it.id, lang: l, ver: it.ver[l] }); }); });
   var ctx = todo.length ? i18nGetCtx_() : null, batch = [], size = 0, pushed = 0, failed = [], cut = false;
   var flush = function () { if (!batch.length) return; i18nSnapPost_({ op: 'put', items: batch }); batch.forEach(function (b) { done[b.id + '|' + b.lang + '|' + b.ver] = 1; }); pushed += batch.length; batch = []; size = 0; };
   for (var i = 0; i < todo.length; i++) {
