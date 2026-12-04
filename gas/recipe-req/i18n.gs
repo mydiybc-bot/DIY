@@ -400,7 +400,7 @@ function i18nPickApply_(src, G) {
 function i18nRefresh_(force, deadline) {
   var list = i18nSources_(), meta = i18nMeta_('i18n_src', I18N_SRC_HEAD).rows, have = {}, res = { checked: list.length, fetched: 0, changed: 0, gone: 0, errors: [] };
   meta.forEach(function (r) { have[r.id] = r; });
-  var todo = list.filter(function (s) { var h = have[s.id]; return force || !h || h.upd !== s.upd || h.state !== 'ok'; });
+  var todo = list.filter(function (s) { var h = have[s.id]; if (s.frozen && h && h.state === 'ok') return false; return force || !h || h.upd !== s.upd || h.state !== 'ok'; });   /* frozen：8號店專用凍結版（2026-12-04 方案 A），不向後台重抓 */
   for (var i = 0; i < todo.length; i += 5) {
     if (deadline && Date.now() > deadline) { res.errors.push('時間到，剩 ' + (todo.length - i) + ' 支下次再抓'); break; }
     var batch = todo.slice(i, i + 5), pages = i18nFetchPages_(batch.map(function (s) { return s.id; }));

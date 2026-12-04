@@ -34,6 +34,69 @@ var I18N_S8 = [
   { id: 'c4f87c24-e03c-49c4-9101-70a7e93a8c80', name: '8號店專用｜樂齡 巧克力甜甜圈住你 (18個)' },
   { id: 'd1fb1050-a26d-49e0-8bcc-aa31add0fda8', name: '8號店專用｜樂齡券 半成品準備' }
 ];
+/* 2026-12-04 經營者「走方案 A」：8號店專用改由外語食譜自己保存、不在門市食譜後台管理 → 內容凍結在 i18n_src，不再向後台抓；
+   要改由 Claude Code 用動作 i18nS8（投遞通行碼）讀／寫，每次寫入前舊版存進 i18n_s8_hist。新增的食譜（後台沒有）記在指令碼屬性 I18N_S8_EXTRA。 */
+function i18nS8List_() {
+  var out = I18N_S8.slice(), ex = [];
+  try { ex = JSON.parse(i18nProp_('I18N_S8_EXTRA') || '[]'); } catch (e) { ex = []; }
+  ex.forEach(function (z) { if (!out.some(function (x) { return String(x.id).toLowerCase() === String(z.id).toLowerCase(); })) out.push(z); });
+  var off = {}; try { JSON.parse(i18nProp_('I18N_S8_OFF') || '[]').forEach(function (id) { off[String(id).toLowerCase()] = 1; }); } catch (e) { }
+  return out.filter(function (z) { return !off[String(z.id).toLowerCase()]; });
+}
+var I18N_S8_HIST_HEAD = ['at', 'id', 'name', 'note', 'upd'];
+function i18nS8Hist_() {
+  var ss = ss_(), sh = ss.getSheetByName('i18n_s8_hist');
+  if (!sh) { sh = ss.insertSheet('i18n_s8_hist'); var all = I18N_S8_HIST_HEAD.concat(i18nJCols_()); sh.getRange(1, 1, 1, all.length).setValues([all]); sh.setFrozenRows(1); }
+  return sh;
+}
+/* i18nS8（wkey）：op list｜get {id}｜put {id, src, note}｜new {name, src, note}｜off {id, on:0/1}｜hist {id}｜restore {id, row}
+   put 會檢查：名稱以「8號店專用｜」開頭、slides 是陣列且每頁有 t、h；寫入後平板快照 15 分鐘內自動更新（或 i18nSnapSet push:1） */
+function i18nS8_(p) {
+  i18nWriteKey_(p);
+  var op = String(p.op || 'list'), ids = {}; i18nS8List_().forEach(function (z) { ids[String(z.id).toLowerCase()] = z.name; });
+  var id = String(p.id || '').trim().toLowerCase(), sm = i18nMeta_('i18n_src', I18N_SRC_HEAD), row = sm.rows.filter(function (r) { return r.id === id; })[0];
+  var put = function (nid, src, note) {
+    if (!src || typeof src !== 'object' || !Array.isArray(src.slides) || !src.slides.length) throw fail_('內容格式不對（要有 slides）', 'bad');
+    if (!/^8號店專用｜/.test(String(src.name || ''))) throw fail_('名稱要以「8號店專用｜」開頭', 'bad');
+    src.slides.forEach(function (s, i) { if (typeof s.t !== 'string' || typeof s.h !== 'string') throw fail_('第 ' + (i + 1) + ' 頁缺 t 或 h', 'bad'); });
+    src.base = 'zh'; src.old = '';
+    var full = JSON.stringify(src), fp = i18nFp_(src), upd = '8號店專用 凍結 ' + i18nHash_(full).slice(0, 10);
+    return i18nLock_(function () {
+      var m = i18nMeta_('i18n_src', I18N_SRC_HEAD), old = m.rows.filter(function (r) { return r.id === nid; })[0];
+      if (old && old.state === 'ok') { var oj = i18nReadJ_(m.sh, old._r, I18N_SRC_HEAD); if (oj) { var h = i18nS8Hist_(); h.appendRow([now_(), nid, old.name, String(note || ''), old.upd].concat(i18nCut_(JSON.stringify(oj)))); } }
+      var r = { id: nid, name: src.name, upd: upd, fp: fp, slides: src.slides.length, cover: src.cover || '', state: 'ok', err: '', at: now_() };
+      delete src.fp; i18nUpsert_('i18n_src', I18N_SRC_HEAD, 'id', r, src);
+      i18nLog_('Claude Code', 's8put', nid, 'zh', 'ok', String(note || '').slice(0, 200));
+      return { id: nid, name: src.name, upd: upd, slides: src.slides.length };
+    });
+  };
+  if (op === 'list') return { data: { items: Object.keys(ids).map(function (k) { var r = sm.rows.filter(function (x) { return x.id === k; })[0]; return { id: k, name: r ? r.name : ids[k], state: r ? r.state : '', upd: r ? r.upd : '', slides: r ? r.slides : '', at: r ? r.at : '' }; }) } };
+  if (!id && op !== 'new') throw fail_('要給 id', 'bad');
+  if (op !== 'new' && !(id in ids) && op !== 'off') throw fail_('不是 8號店專用的食譜', 'bad');
+  if (op === 'get') { if (!row || row.state !== 'ok') throw fail_('沒有內容', 'nosrc'); var o = i18nReadJ_(sm.sh, row._r, I18N_SRC_HEAD); return { data: { id: id, row: { name: row.name, upd: row.upd, fp: row.fp, at: row.at }, src: o } }; }
+  if (op === 'put') return { data: put(id, p.src, p.note) };
+  if (op === 'new') {
+    var nid = Utilities.getUuid().toLowerCase(), res = put(nid, p.src, p.note || '新增');
+    var ex = []; try { ex = JSON.parse(i18nProp_('I18N_S8_EXTRA') || '[]'); } catch (e) { }
+    ex.push({ id: nid, name: p.src.name }); i18nProp_('I18N_S8_EXTRA', JSON.stringify(ex)); return { data: res };
+  }
+  if (op === 'off') {
+    var off = []; try { off = JSON.parse(i18nProp_('I18N_S8_OFF') || '[]'); } catch (e) { }
+    off = off.filter(function (x) { return x !== id; }); if (!Number(p.on)) off.push(id);
+    i18nProp_('I18N_S8_OFF', JSON.stringify(off));
+    if (Number(p.on) && row) i18nLock_(function () { i18nUpsert_('i18n_src', I18N_SRC_HEAD, 'id', { id: id, state: 'ok', at: now_() }, null); });
+    return { data: { off: off } };
+  }
+  var hs = i18nS8Hist_(), hn = hs.getLastRow() - 1, hv = hn > 0 ? hs.getRange(2, 1, hn, I18N_S8_HIST_HEAD.length).getDisplayValues() : [];
+  if (op === 'hist') return { data: { items: hv.map(function (r, i) { return { row: i + 2, at: r[0], id: r[1], name: r[2], note: r[3] }; }).filter(function (x) { return x.id === id; }) } };
+  if (op === 'restore') {
+    var rr = Number(p.row); if (!(rr >= 2) || !hv[rr - 2] || hv[rr - 2][1] !== id) throw fail_('找不到這一版', 'bad');
+    return { data: put(id, i18nReadJ_(hs, rr, I18N_S8_HIST_HEAD), '還原 ' + hv[rr - 2][0]) };
+  }
+  throw fail_('op 不對', 'bad');
+}
+ACTIONS.i18nS8 = function (p) { return i18nS8_(p); };
+NOAUTH.i18nS8 = 1; SELFLOCK.i18nS8 = 1;
 var I18N_ZCHEF = 'https://cdn.jsdelivr.net/gh/mydiybc-bot/DIY@f9e57f9cf05bd011524e2b4f21c6b40f284cfab4/media/tablet-intro/chef-bear-';
 var I18N_EN_TUT = 'https://diybcstorage.blob.core.windows.net/stepmedias/248973a1-3163-434a-83f0-1ced05c9d8fd/9866e7c2-138a-437e-88ec-67bfca5e0c8c.mp4?v=251031030624';   /* 英文共用教學影片（recipe-english-copy skill「二、圖片影片」） */
 var I18N_ZMD5 = {   /* 主圖／主影片（認檔案指紋 Content-MD5；每支食譜網址不同、檔案同一個） */
@@ -59,7 +122,7 @@ function i18nZMap_() {   /* i18n_zsrc 打開（on＝Y）的 → {id: {name, old,
   if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, I18N_ZSRC_HEAD.length).getDisplayValues().forEach(function (r) {
     if (r[0] && r[3] === 'Y') m[String(r[0]).trim().toLowerCase()] = { name: r[1], old: String(r[2] || '').trim().toLowerCase(), on: true, man: r[5] === '手動' };
   });
-  I18N_S8.forEach(function (z) { var id = String(z.id).toLowerCase(); if (!m[id]) m[id] = { name: z.name, old: '', on: true, man: false }; m[id].s8 = true; });   /* 8號店專用：一律當中文原文（2026-12-04） */
+  i18nS8List_().forEach(function (z) { var id = String(z.id).toLowerCase(); if (!m[id]) m[id] = { name: z.name, old: '', on: true, man: false }; m[id].s8 = true; });   /* 8號店專用：一律當中文原文（2026-12-04） */
   return (I18N_ZM = m);
 }
 function i18nIsZ_(id, ZM) { return !!(ZM || i18nZMap_())[String(id || '').toLowerCase()]; }
@@ -160,7 +223,7 @@ function i18nZSources_() {
   if (!on.length) return [];
   var out = i18nZCands_().filter(function (c) { return ZM[c.id] && ZM[c.id].on && !ZM[c.id].s8; })
     .map(function (c) { return { id: c.id, name: c.name, upd: c.upd, base: 'zh', old: ZM[c.id].old || '' }; });
-  I18N_S8.forEach(function (z) { out.push({ id: String(z.id).toLowerCase(), name: z.name, upd: '8號店專用 ' + z.name, base: 'zh', old: '' }); });   /* 不靠食譜演化表（停用、沒類別也收）；每天 06:30 全部重抓 */
+  i18nS8List_().forEach(function (z) { out.push({ id: String(z.id).toLowerCase(), name: z.name, upd: '8號店專用 ' + z.name, base: 'zh', old: '', frozen: true }); });   /* 不靠食譜演化表；2026-12-04 方案 A：已有內容就凍結、不再向後台抓（i18nRefresh_ 跳過），改內容走 i18nS8 */
   return out;
 }
 /* 舊英文原文退場：中文版 6 種語言都能顯示（放行過）→ {舊 id: 中文 id}。rc＝{key: i18n_rcp 列}；okIds＝原文 ok 的中文 id（沒給就不檢查） */
