@@ -1988,8 +1988,8 @@ function nwLoad(force){if(force){NW={map:null,bom:null,pub:null,err:"",ld:false,
       NW.bom=g;if(isCampTab())render();}).catch(function(e){NW.bom={};NW.bomErr=String(e&&e.message||e);if(isCampTab())render();});
   }).catch(function(e){NW.err="讀不到產品名稱對照表（"+(e&&e.message||e)+"）";NW.ld=false;if(isCampTab())render();});
   if(!NW.pvLd){NW.pvLd=1;gvizQ("agg_newitem_pv","select A,B,C,D,E,F").then(function(rs){NEWPV=buildNewAgg(rs||[]);if(isCampTab())render();},function(){NEWPV={};});}   /* 讀不到（後端還沒有這張表）＝沒有預計數字，照舊 */
-  nwPubLoad(0).then(function(items){var g={};NW.pubQty={};NW.pubCamp={};(items||[]).forEach(function(x){if(num(x.qty)>0)NW.pubQty[x.dessert]={qty:num(x.qty),brand:x.brand||""};
-    NW.pubCamp[x.dessert]={early:x.early||"",ship:x.ship||"",ops:(x.ops||[]).filter(function(o){return o&&o[0]&&o[1];})};var m=(g[x.dessert]=g[x.dessert]||{});(x.lines||[]).forEach(function(l){if(!m[l.name])m[l.name]=l;});});NW.pub=g;if(isCampTab())render();},
+  nwPubLoad(0).then(function(items){var g={};NW.pubQty={};NW.pubCamp={};NW.pubSemi={};NW.pubSemiAny={};(items||[]).forEach(function(x){if(num(x.qty)>0)NW.pubQty[x.dessert]={qty:num(x.qty),brand:x.brand||""};
+    NW.pubCamp[x.dessert]={early:x.early||"",ship:x.ship||"",ops:(x.ops||[]).filter(function(o){return o&&o[0]&&o[1];})};(x.semis||[]).forEach(function(sm){if(!sm||!sm.name)return;(NW.pubSemi[x.dessert]=NW.pubSemi[x.dessert]||{})[sm.name]=sm;if(!NW.pubSemiAny[sm.name])NW.pubSemiAny[sm.name]=sm;});var m=(g[x.dessert]=g[x.dessert]||{});(x.lines||[]).forEach(function(l){if(!m[l.name])m[l.name]=l;});});NW.pub=g;if(isCampTab())render();},
     function(e){NW.pub={};NW.pubErr=String(e&&e.message||e);if(isCampTab())render();});}
 function nwEvKey(sub){return String(sub||"").replace(/^\d{4}\s*/,"").trim();}
 function nwNoCamp(sub){var k=String(sub||"").trim();return !k||k==="無";}   /* 2026-10-07：次類別空白或「無」＝不是檔期（例：10月群友體驗的單支新甜點），不當檔期名、不算檔期專屬 */
@@ -2071,6 +2071,24 @@ function nwModeOf(st,s){if(!s)return {k:"none",t:"主檔還沒有"};if(isDC(st,s
 function nwVendor(st,s,p){if(p&&p.vendor_override)return escH(p.vendor_override)+'<div class="sub muted">申請單填的</div>';if(!s)return '<span class="muted">—</span>';
   if(isDC(st,s))return "出貨中心";if(nwIsSemi(st,s))return '店內自製<div class="sub muted">原料照原料叫</div>';return escH(vendorOf(st,s)||"—");}
 function nwLink(p){var u=p&&p.link?String(p.link).trim():"";if(!/^https?:\/\//i.test(u))return '<span class="muted">—</span>';return '<a href="'+escH(u)+'" target="_blank" rel="noopener">開啟 ↗</a>';}
+/* 2026-12-04 經營者：檔期頁的店製半成品（例：熱紅酒）要看得到組成（食材／耗材／器模具）→ 先用新品申請表的半成品資料（newItemsPub semis），沒有再用 BOM 本 dim_semi */
+function nwDsemiLoad(){if(NW.dsemi!==undefined)return;NW.dsemi=null;
+  gvizQ("dim_semi","select A,B,C,D,F,G,H,I,J",readIdOf("BOM表")).then(function(rs){var m={};(rs||[]).forEach(function(r){var k=String(r["店製品項"]||"").trim(),b=String(r["甜點名稱"]||"").trim(),it=String(r["原料"]||"").trim();if(!k||!it)return;
+    var o=m[k]||(m[k]={}),e=o[b]||(o[b]={name:k,kind:String(r["類型"]||"").trim(),yq:r["一批產出量"],yu:String(r["產出單位"]||"").trim(),items:[]});e.items.push({m:it,q:r["一批用量"],u:String(r["單位"]||"").trim()});});
+    NW.dsemi=m;if(isCampTab())render();},function(){NW.dsemi={};});}
+function nwSemiOf(bom,it){var ns=[it&&it.m,it&&it.s&&it.s.name],i,n,o;
+  for(i=0;i<ns.length;i++){n=String(ns[i]||"").trim();if(!n)continue;if(NW.pubSemi&&NW.pubSemi[bom]&&NW.pubSemi[bom][n])return NW.pubSemi[bom][n];}
+  for(i=0;i<ns.length;i++){n=String(ns[i]||"").trim();if(n&&NW.pubSemiAny&&NW.pubSemiAny[n])return NW.pubSemiAny[n];}
+  nwDsemiLoad();if(!NW.dsemi)return null;
+  for(i=0;i<ns.length;i++){n=String(ns[i]||"").trim();o=n&&NW.dsemi[n];if(o){var k=Object.keys(o);return o[bom]||o["＊共用"]||o[k[0]];}}
+  return null;}
+function nwIsSemiName(n){n=String(n||"").trim();return !!n&&!!((NW.pubSemiAny&&NW.pubSemiAny[n])||(NW.dsemi&&NW.dsemi[n]));}
+function nwSemiTag(it,bom){var sm=nwSemiOf(bom,it);if(!sm||!(sm.items||[]).length)return (it&&it.s&&it.s.vendor==="半成品"&&NW.dsemi)?'<div class="sub" style="color:#B45309">🧪 店內自製，組成還沒登記（請體驗中心到食譜系統「🧪 半成品/材料包」補）</div>':'';var idx=anSkuIdx(),G={},ord=["食材","耗材","器模具","半成品","未分類"],ic={"食材":"🥚","耗材":"📦","器模具":"🔧","半成品":"🧪","未分類":"❔"};
+  sm.items.forEach(function(x){var nm=String(x.m||"").trim();if(!nm)return;var s=idx[nm],g=nwIsSemiName(nm)?"半成品":s?nwCatG(s):"未分類",q=String(x.q==null?"":x.q).trim(),qn=Number(q);
+    (G[g]=G[g]||[]).push(escH(nm)+(q?' '+escH(isFinite(qn)&&q!==""?String(Math.round(qn*1000)/1000):q)+(x.u?' '+escH(x.u):''):''));});
+  var yq=String(sm.yq==null?"":sm.yq).trim(),kd=String(sm.kind||"").trim();
+  return '<div class="sub" style="color:#2E6B8A;font-weight:700;margin-top:2px">🧪 店內自製'+(kd&&kd!=="半成品"?'（'+escH(kd)+'）':'')+'的組成'+(yq?'（一批做 '+escH(yq)+(sm.yu?' '+escH(sm.yu):'')+'）':'')+'</div>'
+    +ord.filter(function(g){return G[g];}).map(function(g){return '<div class="sub" style="color:#2E6B8A">'+ic[g]+' '+g+'：'+G[g].join('、')+'</div>';}).join('');}
 function nwFirst(it){var v=String(it&&it.p&&it.p.first||"").trim();return v==="統一配送"?"cen":v==="店內自行下單"?"self":"";}
 function nwFirstTag(it){var f=nwFirst(it);return f==="cen"?'<div class="sub" style="color:#1e4e8c;font-weight:700">🚚 第一單：公司統一配送</div>':f==="self"?'<div class="sub" style="color:#8A5A00;font-weight:700">🛒 第一單：店內自己下單</div>':'';}
 var NW_CEN_TXT='<span style="color:#1e4e8c;font-weight:700">🚚 公司統一配送</span><div class="sub muted">第一單不用自己下，等配貨</div>';
@@ -2171,7 +2189,7 @@ function nwCampSumHTML(sub,ds,hq,embed){if(!NW.bom||!ds.length)return '';   /* e
     var it=e.it,s=it.s,own=s?s.name:it.m,vn=(it.p&&it.p.vname)?String(it.p.vname).trim():"",dur=!!(s&&isDur(s)),key="sum|"+sub+"|"+(s?s.id:it.m),open=!!(ST.nwExp||{})[key],sold=e.ms<0,xr=sold?{dl:e.x.dl,left:e.x.left,sell:e.ms}:e.x;   /* 2026-10-18：sold＝用到它的甜點都開賣了 */
     var nm='<b>'+escH(own)+'</b>'+(it.fresh?'<span class="nwtag">🆕</span>':'')+(it.excl?'<span class="nwtag ex">本檔專屬</span>':'<span class="nwtag sh">共用</span>')
       +((it.p&&it.p.sticker&&it.p.sticker!==own)?'<div class="sub muted">貼紙：'+escH(it.p.sticker)+'</div>':'')+(vn&&vn!==own?'<div class="sub muted">廠商叫「'+escH(vn)+'」</div>':'')
-      +(s?'':'<div class="sub" style="color:#B3261E">主檔還沒有這個品項</div>');
+      +(s?'':'<div class="sub" style="color:#B3261E">主檔還沒有這個品項</div>')+nwSemiTag(it,e.d.bom);
     var cat='<span class="nwcat">'+escH(s?nwCatG(s):"—")+'</span>',who=escH(e.who.join("、")),dl=nwMd(e.x.dl);
     if(embed)nm+='<div class="sub muted">'+escH(s?nwCatG(s):"")+(s?'・':'')+'用在 '+who+(e.x.dl.getTime()!==x0.dl.getTime()?'・叫貨日 '+dl:'')+'</div>';   /* 2026-10-18 合併頁：4 欄 */
     var xq=embed&&e.x.dl.getTime()===x0.dl.getTime()?{dl:e.x.dl,left:e.x.left,sell:e.x.sell,hideDl:true}:e.x;   /* 叫貨日已在卡片抬頭，數字底下不再每列重複 */
@@ -2211,7 +2229,7 @@ function nwDessertHTML(d,hq){var x=nwDays(d),since=ymd(new Date(d.from.getTime()
     its.forEach(function(it,k){var s=it.s,key=d.bom+"|"+it.m,open=!!(ST.nwExp||{})[key];
       var tag=(it.fresh?'<span class="nwtag">🆕</span>':'')+(it.excl?'<span class="nwtag ex">本檔專屬</span>':'<span class="nwtag sh">共用</span>');
       var own=s?s.name:it.m,vn=(it.p&&it.p.vname)?String(it.p.vname).trim():"";
-      var nm='<b>'+escH(vn||own)+'</b>'+tag+(vn&&vn!==own?'<div class="sub muted">店內叫「'+escH(own)+'」'+(s?' · '+escH(s.id):'')+'</div>':(s?' <span class="muted">'+escH(s.id)+'</span>':''))+(s?'':'<div class="sub" style="color:#B3261E">主檔還沒有這個品項</div>')+(it.p&&it.p.note?'<div class="sub muted">'+escH(it.p.note)+'</div>':'');
+      var nm='<b>'+escH(vn||own)+'</b>'+tag+(vn&&vn!==own?'<div class="sub muted">店內叫「'+escH(own)+'」'+(s?' · '+escH(s.id):'')+'</div>':(s?' <span class="muted">'+escH(s.id)+'</span>':''))+(s?'':'<div class="sub" style="color:#B3261E">主檔還沒有這個品項</div>')+(it.p&&it.p.note?'<div class="sub muted">'+escH(it.p.note)+'</div>':'')+nwSemiTag(it,d.bom);
       var per=it.via?'<span class="muted" title="BOM 寫的是半成品，採購系統拆成這個原料">經半成品拆出</span>':dec(it.q)+" "+escH(it.u)+nwGram(it,s);
       if(one){var st=sts[0],md=nwModeOf(st,s),nd=nwNeed(st,s,d);
         h+='<tr><td class="nwnm">'+nm+'</td><td class="nwoth" data-th="貼紙名稱"><span class="nwv">'+escH(it.p&&it.p.sticker||"—")+'</span></td><td class="right nwoth" data-th="每份用量"><span class="nwv">'+per+'</span></td><td class="nwoth" data-th="叫貨方式"><span class="nwv">'+escH(md.t)+nwFirstTag(it)+'</span></td><td class="nwoth" data-th="供應商"><span class="nwv">'+nwVendor(st,s,it.p)+'</span></td><td class="nwoth" data-th="購買連結"><span class="nwv">'+nwLink(it.p)+'</span></td>'
