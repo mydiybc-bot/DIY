@@ -479,7 +479,7 @@ html,body{margin:0;background:var(--bg);color:var(--brown);font-family:system-ui
 <div class="cats" id="cats"></div>
 <div class="grid" id="grid"></div>
 <div class="foot"><span>店員：先選客人的語言，再點甜點。做完按左下「☰」回到這裡。中文客人請用後台平板食譜。</span><a href="hub.html">⬅ 回首頁</a></div>
-<script src="tablet-recipe-view.js?v=20261204s"></script>
+<script src="tablet-recipe-view.js?v=20261204p"></script>
 <script>
 (function () {
   'use strict';
@@ -629,7 +629,34 @@ html,body{margin:0;background:var(--bg);color:var(--brown);font-family:system-ui
   function setStore(n) {
     S.store = n; lsSet('tr:store', String(n));
     try { var u = new URL(location.href); u.searchParams.set('s', String(n)); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { }   /* 網址也跟著換，重新整理不會跳回舊店 */
-    S.grp = 'all'; renderStore(); renderCats(); renderGrid(); renderDsb();
+    S.grp = 'all'; renderStore(); renderCats(); renderGrid(); renderDsb(); loadPhotos();
+  }
+  /* 2026-12-04 各店取放區照片（多店食譜第 3 段）：選好店 → 向訓練站伺服器讀這家店的照片清單，再一張一張讀進記憶體（每店約 6 張，同版本不重讀）；
+     食譜畫面用 areaImg(取放區 id) 拿。伺服器讀不到（還沒上線、重開中）→ 不顯示，食譜照舊用後台共用照片，不影響開食譜。 */
+  var PH = { s: 0, map: {}, cache: {}, run: 0 };
+  function areaImg(a) { return PH.s && PH.s === S.store ? PH.map[a] || '' : ''; }
+  function photoPost(path, body) {
+    var b = {}, k; for (k in body) b[k] = body[k]; b.tpw = tpw();
+    var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : 0;
+    return fetch(path, { method: 'POST', body: JSON.stringify(b), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.text(); }).then(function (t) { clearTimeout(tm); var j = JSON.parse(t); if (!j || !j.ok) throw new Error((j && j.msg) || 'no'); return j.data; });
+  }
+  function loadPhotos() {
+    var s = S.store, run = ++PH.run; PH.s = s; PH.map = {};
+    if (!s || !tpw() || !window.fetch) return;
+    photoPost('/api/i18n/photos', { s: s }).then(function (d) {
+      var todo = (d.items || []).filter(function (it) { return Number(it.s) === s; });
+      var next = function () {
+        if (run !== PH.run || !todo.length) return;
+        var it = todo.shift(), k = s + '|' + it.a + '|' + it.ver;
+        if (PH.cache[k]) { PH.map[it.a] = PH.cache[k]; next(); return; }
+        photoPost('/api/i18n/photo', { s: s, a: it.a }).then(function (p) {
+          if (run !== PH.run) return;
+          PH.cache[k] = PH.map[it.a] = 'data:image/jpeg;base64,' + p.b64; next();
+        }, function () { next(); });
+      };
+      next();
+    }, function () { /* 伺服器沒有照片功能或讀不到 → 不顯示 */ });
   }
   /* 換店要平板密碼：跟這台記住的一樣就過；沒記住（老闆用通行證進來）→ 問伺服器 */
   function changeStore() {
@@ -751,11 +778,11 @@ html,body{margin:0;background:var(--bg);color:var(--brown);font-family:system-ui
     };
     if (o && o.ver === ver && o.fmt === 6 && o.data) {
       o.data.name = untag(o.data.name);
-      if (o.data.pick) { askPick(o.data, vl, function (sel) { S.view = window.TRView.mount(document.body, pickFilter(o.data, sel), vl, { onExit: exit, survey: sv }); }, exit); return; }
-      S.view = window.TRView.mount(document.body, o.data, vl, { onExit: exit, survey: sv }); return;
+      if (o.data.pick) { askPick(o.data, vl, function (sel) { S.view = window.TRView.mount(document.body, pickFilter(o.data, sel), vl, { onExit: exit, survey: sv, areaImg: areaImg }); }, exit); return; }
+      S.view = window.TRView.mount(document.body, o.data, vl, { onExit: exit, survey: sv, areaImg: areaImg }); return;
     }
     var nm = it.name.split('｜'), head = { name: untag(((it.local || {})[lg] || nm[0]) + (nm[1] ? '｜' + nm[1] : '')), cover: it.cover, slides: null };
-    var v = S.view = window.TRView.mount(document.body, head, vl, { onExit: exit, onRetry: load, survey: sv });
+    var v = S.view = window.TRView.mount(document.body, head, vl, { onExit: exit, onRetry: load, survey: sv, areaImg: areaImg });
     function load() {
       call({ action: 'i18nGet', id: id, lang: lg }, 90000).then(function (j) {
         if (!j.ok) { v.fail(j.msg || ''); loadList(); return; }
@@ -786,7 +813,7 @@ html,body{margin:0;background:var(--bg);color:var(--brown);font-family:system-ui
   $('q').addEventListener('input', onQ);
   $('q').addEventListener('compositionend', function () { setTimeout(onQ, 0); });
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { try { e.target.blur(); } catch (_) { } } });   /* 平板按「搜尋」收鍵盤 */
-  function start() { if (S.cand) lsSet('tr:tpw', S.cand); renderStore(); renderLangs(); renderCats(); renderGrid(); loadList(); if (!S.store) pickStore(true); }
+  function start() { if (S.cand) lsSet('tr:tpw', S.cand); renderStore(); renderLangs(); renderCats(); renderGrid(); loadList(); if (!S.store) pickStore(true); else setTimeout(loadPhotos, 1500); }   /* 照片晚一點讀，先讓清單出來 */
   if (window.__tablet_i18nAuthed) start(); else window.__tablet_i18nStartApp = start;
 })();
 </script>
