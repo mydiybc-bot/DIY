@@ -89,6 +89,8 @@ BONUS_TIERS = [(10, 10000), (20, 14000), (30, 29000), (40, 42000), (50, 53000), 
 BONUS_BASE, BONUS_STD_H = 200, 8
 BONUS_LEAVE_RE = re.compile(r"特休(?!取消)|病假|事假|喪假|婚假|產假|陪產|公假|補休|休假|月休|例假|休息日|指休|生理假|家庭照顧假|請假|天災")
 BONUS_MEET_RE = re.compile(r"會議|區會|上課|內訓|培訓|教育訓練|研習|經管會")
+# 2026-12-04 營運長：事務班（舊標籤備品班、消毒作業）不算門市現場工時，日獎金的店日工時與個人計獎工時都扣掉
+BONUS_DUTY_RE = re.compile(r"事務班|備品班|消毒作業")
 
 # ── 2026-11-13 經營者裁定 104 標籤整合：20 個 → 13 個（12 月起的班表只用這 13 個）──
 # 104 用過的舊標籤刪不掉也不能停用，舊月份（11 月以前）的班表照樣讀得懂；新班表的範本只有新標籤。
@@ -4277,13 +4279,18 @@ def _emp_day_work(c, title=""):
     dtag = c.get("dtag") or ""
     if BONUS_NOFLOOR_RE.search(dtag):
         return 0.0, f"「{dtag}」", []
+    # 2026-12-04 營運長：當日標籤是特休／補休（等假別）＝那天整天休假，不管時段上有沒有別的標籤（例：誤餐費*1、支援），整天都不算。
+    # 原本只要任何時段有標籤就照算，特休、補休日的時數被算進店日工時（級距被拉高、或本人多領）。指休、彈性挪假、挪假補班、特休取消照常上班。
+    day_leave = [x for x in re.split(r"[、,，]", dtag) if x.strip() and BONUS_LEAVE_RE.search(x) and "指休" not in x and "挪假" not in x]
+    if day_leave:
+        return 0.0, f"整天「{'、'.join(day_leave)}」", []
     any_tag = any(t for _, _, t, _ in c["segs"])
-    if not any_tag and (BONUS_MEET_RE.search(dtag) or BONUS_LEAVE_RE.search(dtag)) and "指休" != dtag:
+    if not any_tag and (BONUS_MEET_RE.search(dtag) or BONUS_DUTY_RE.search(dtag)):
         return 0.0, f"整天「{dtag}」", []
     work, why, away = 0.0, [], []
     for s_, e_, t, pz in c["segs"]:
         h = (_mins(e_) - _mins(s_)) / 60
-        if BONUS_MEET_RE.search(t) or BONUS_NOFLOOR_RE.search(t):
+        if BONUS_MEET_RE.search(t) or BONUS_NOFLOOR_RE.search(t) or BONUS_DUTY_RE.search(t):
             why.append(f"{s_}-{e_}「{t}」")
         elif BONUS_LEAVE_RE.search(t) and "指休" not in t and "挪假" not in t:
             why.append(f"{s_}-{e_}「{t}」")
@@ -4531,7 +4538,7 @@ def bonus_xlsx(stores, ym):
         f"月份：{ym[:4]}-{ym[4:]}；產出時間：{dt.datetime.now():%Y-%m-%d %H:%M}",
         "班表來源：門市排班工作台（每天早上自動跟 104 同步；店長在 104 改班，隔天會跟上）。實際發放請以出勤紀錄核對。",
         "營收來源：排班分析資料倉（POS 淨營收，已扣全部折扣）＋「甜點券$100」折抵額加回（「自己人$100甜點券」不算）。",
-        "店日工時＝當天在本店真正工作的時數合計：假別（特休、病假…）、會議／上課（舊標籤：交流會議、區會、內訓、經管會）的時段不算；事務班、包館、帶新人照算；特休取消照常上班。",
+        "店日工時＝當天在本店真正工作的時數合計：假別（特休、補休、病假…；當日標籤是特休／補休就整天不算）、會議／上課（舊標籤：交流會議、區會、內訓、經管會）、事務班（舊標籤：備品班、消毒作業）的時段不算；包館、帶新人照算；特休取消照常上班。",
         "跨店支援（崗位填別家店的時段）：那幾個小時算在「被支援的店」，用被支援店的營收與級距算獎金，列在被支援店底下（正職/兼職欄寫「外店支援」）；原店那幾個小時不算、備註欄會註明。被支援店的班表若本來就排了這位夥伴，以被支援店的班表為準，不重複算。",
         "級距（店日工時→營收門檻）：≤10h 10,000／≤20h 14,000／≤30h 29,000／≤40h 42,000／≤50h 53,000／≤60h 65,000／≤70h 77,000／≤80h 88,000／≤90h 100,000／≤100h 110,000；超過 100h 不發。",
         "達標＝獎金營收 ≥ 門檻（剛好等於也算）；營收 ≥ 下一級門檻＝跨級，獎金 ×2。",
