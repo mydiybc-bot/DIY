@@ -8,6 +8,7 @@
 <!-- 2026-12-03 經營者：「回覆的 HTML 檔案打開是程式碼，這不行，應該是網頁」
      Google 雲端硬碟預覽只會把 .html 當純文字。這頁向工作清單 API（v18.8 htmlView）拿原始內容，放進 sandbox iframe 顯示成網頁。
      用法：html-view.html?id=<雲端硬碟檔案ID>&n=<檔名>。後端只給「工作附檔／工作討論附檔／附檔」底下的 .html／.htm。
+     2026-12-04：.doc 也走這頁——食譜後台「匯出」的 .doc 其實是網頁、圖片只是網址，Google 文件開會破圖（經營者：主廚上傳的檔「打開的人都需要看到圖片」）；後端 v19.3 判斷是網頁才回 html，真的 Word 檔回 notHtml → 這頁轉去雲端硬碟。
      iframe 不給 allow-same-origin：附件網頁讀不到本站的登入資料。 -->
 <style>
 :root{--main:#2E6E77;--bg:#F6F4EF;--muted:#6B7280}
@@ -43,8 +44,15 @@ html,body{margin:0;height:100%;background:var(--bg);font-family:-apple-system,Bl
   fetch(API + '?action=htmlView&id=' + encodeURIComponent(id)).then(function(r){ return r.json(); }).then(function(res){
     if (!res || !res.ok) return fail((res && res.msg) || '讀取失敗');
     var d = res.data || {};
+    if (d.notHtml && d.url) { location.replace(d.url); return; }   /* 真的 Word 檔 → 雲端硬碟 */
     if (d.name) { $('nm').textContent = d.name; document.title = d.name; }
-    $('fr').srcdoc = d.html || '';
+    var h = d.html || '';
+    if (d.doc) {   /* 食譜後台「匯出」的 .doc：拿掉空白封面、圖片縮到畫面寬 */
+      h = h.replace(/<img\b[^>]*\bsrc=["'][^"']*\/recipeimages\/["'][^>]*>/gi, '')
+           .replace(/(<div><span style="font-weight:bold">[^<]*<\/span>)([^<]*)(<\/div>)/g, function (m, a, t, b) { return a + t.replace(/\r?\n/g, '<br>') + b; })   /* 產品特色、保存方式原本的換行 */
+           .replace(/<head>/i, '<head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:12px;font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif;line-height:1.5;word-break:break-word}img{max-width:100%!important;height:auto!important}</style>');
+    }
+    $('fr').srcdoc = h;
     $('fr').style.display = 'block'; $('msg').style.display = 'none';
   }).catch(function(){ fail('網路不穩，請稍後再試'); });
 })();
