@@ -1,0 +1,2186 @@
+<!DOCTYPE html>
+<!-- 2026-12-04 食譜新版面原型 第 6 版（合併版）。經營者 12/4：「要，上線」。
+     以許翊翔（主廚）12/01 版為底，收進張薏、陳靜、曾美玲、林晏綺、葉玉苓各人特色；A 圖文並排／B 分鏡格／C 直排＋D 逐列對照；
+     計時（桌上計時器／平板倒數）、下一步要不要擋（不擋／看完影片／滑到底）在控制列切換，給 12/7 會議比較。
+     食譜內容不放進本檔（公開 repo）：跟第 5 版一樣用平板密碼即時讀門市後台（i18nGet）。第 5 版 recipe-proto.html（tag proto-v5-20261130）沒動。 -->
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<script>
+/* ===== IME-GUARD（2026-10-17 晚，經營者：新品申請表的搜尋框打不出中文，「全部測試、確保正常」）=====
+   病因：注音／倉頡選字時，每按一個鍵瀏覽器就送一次 input；各分頁的 oninput 一收到就重畫，把正在選字的輸入框換掉。
+   做法（整頁共用，不用逐一改各分頁）：
+   ①選字中（compositionstart～compositionend，或事件帶 isComposing）的 input／keydown／keyup 在最外層攔下，各分頁的程式收不到
+   ②選完字（compositionend）補送一次 input，各分頁照常收到「最後打好的字」
+   ③window.__ime.on＝現在是否在選字；有延遲重畫的地方（例：BOM 搜尋 250ms 後重畫）重畫前先看它，選字中就不重畫 */
+window.__ime=(function(){
+  var st={on:false};
+  function isTyping(t){return t&&(t.tagName==='TEXTAREA'||(t.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|file|range|color|date|time|datetime-local|month|week|hidden|image|reset)$/i.test(t.type||'')))}
+  document.addEventListener('compositionstart',function(e){if(isTyping(e.target))st.on=true},true);
+  document.addEventListener('compositionend',function(e){st.on=false;var t=e.target;if(!isTyping(t))return;
+    setTimeout(function(){try{t.dispatchEvent(new Event('input',{bubbles:true}))}catch(_){}},0)},true);
+  ['input','keydown','keyup','keypress'].forEach(function(type){
+    document.addEventListener(type,function(e){if(!isTyping(e.target))return;
+      if(type==='input'&&st.on&&!e.isComposing&&e.inputType&&!/Composition/.test(e.inputType))st.on=false;   /* 保險：選字被取消、沒收到 compositionend → 一般打字照常 */
+      if(e.isComposing||st.on||(type!=='input'&&e.keyCode===229))e.stopImmediatePropagation()},true)});
+  document.addEventListener('focusout',function(e){if(isTyping(e.target))st.on=false},true);
+  window.addEventListener('blur',function(){st.on=false});
+  return st;
+})();
+</script>
+<!-- 2026-10-17 全站中文輸入保護：上面這段 IME-GUARD 與 dashboard-recipe.html 一字不差（檢查：python3 tools/check_ime_guard.py）。要改就全站一起改，不要只改一頁。 -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>食譜新版面原型 第 6 版（合併版）｜自己做烘焙聚樂部</title>
+<script>
+/* ===== AUTH-CORE v3 BEGIN（權限中心連線核心；v2＝2026-10-02 待處理事項 1002 #3，v3＝2026-11-18 密碼重建第 2 段）=====
+   全站共用（hub、各儀表板、admin-auth、決策中心、費用申請…），本段一字不差；要改就全部一起改，改完跑比對（見 auth-center skill）。
+   ① 驗證自動重試：第 1 發 6 秒沒回 → 並行補第 2 發；14 秒再補第 3 發；某一發被 Google 回 404／伺服器錯 → 0.7 秒後補下一發。
+      先回來的有效答案為準，晚到的自動丟掉；每按一次最多 3 發、最多等 32 秒。
+      「密碼錯誤／已停用／查無／嘗試次數過多」是明確答案 → 立刻停，不再補發（防暴力鎖定 15 次／10 分鐘）。
+   ② 預熱：閘門一出現先 ping（全站含其他分頁 90 秒只敲一次，__auth_ping_ts），8 秒沒回應或失敗再補一次。
+   ③ 儲存：登入紀錄寫不進去（瀏覽器空間被暫存塞滿）→ 先刪各儀表板「可重抓的暫存」（從最大的刪起）再寫；
+      還是不行 → 改存這個分頁（sessionStorage）→ 再不行只放行這一次。登入、草稿、設定一律不刪。
+   ④ 2026-10-15 多帳號修正：每一發先用 fetch 且不帶 Google cookie（credentials:'omit'）讀回應。
+      Chrome 同時登入多個 Google 帳號時，<script>（JSONP）一定帶 cookie → Google 轉到 /macros/u/1/… 回 503 → 登入失敗。
+      權限中心回的是 callback({...})（有 CORS），剝掉外層取 JSON；fetch 本身出錯（CORS 被擋、網路）才改走原本的 JSONP。
+   ⑤ v3 登入一次整站通行：login(密碼) → 權限中心認出身分、發「通行證」（一串簽過章的字，不含密碼），存在 localStorage dash_pass（可同時有幾張）。
+      各頁閘門先看有沒有能開這一頁的通行證（pass／can），有就不問密碼；後端要驗密碼的地方把通行證（token）當密碼送即可。
+      recheck＝每張通行證每小時最多回權限中心問一次還有沒有效；只有明確回「已失效」（密碼換了、停用）才收掉，連不上不動。
+      logout＝登出這台裝置（通行證＋各頁登入紀錄＋各系統自己記的登入；平板外語食譜留著）。
+      權限中心被退回舊版（login 回 unknown action）→ 自動改走原本的 verify，只記這一頁。
+   緊急繞過格式不變：localStorage dash_auth_<id> = {exp}；hub_unlocked = 時間戳。 */
+(function(){
+  if (window.__dashAuth) return;
+  var AUTH_API = 'https://script.google.com/macros/s/AKfycbyQ9LWY74Ix8VBe1gDoMdSF5eH74ratL7_f0EUUHi37IH3bXhkIJMx4WB2I-c-MLsWtLQ/exec';
+  var CACHE_RE = /^(dpc:|pnlc1:)|^(pos_cache_v2|resv_pos_net_v1|resv_revisit_monthly_v1|dec_bundle_v1)$/;   /* 只列可重抓的暫存 */
+  var FINAL_RE = /密碼錯誤|已停用|查無|嘗試次數過多|缺少參數|不允許|unknown action|登入已失效|不能開這一頁/;            /* 明確答案：不重試 */
+  var PING_KEY = '__auth_ping_ts', MEM = {};
+  var PASS_KEY = 'dash_pass', RECHECK_MS = 3600000, STAY = 'tablet_i18n';   /* STAY＝登出時留著的那一頁（門市平板給客人看的食譜） */
+  var OUT_RE = /^(dash_auth_|st_pw_\d|rcp:cred)|^(hub_unlocked|hub_unlocked_ttl|hub_role|hub_view|dc_auth_v1|sw_auth_v1|hqreview_auth|ann:pw|ann:pub|sv:pw|pm:pw|ph_pw)$/;   /* 登出要清的：各頁登入紀錄與各系統自己記的登入 */
+  function noop(){}
+  function rid(){ return Date.now().toString(36) + Math.floor(Math.random() * 1e8).toString(36); }
+  function ls(){ try { return window.localStorage || null; } catch(_){ return null; } }
+  function ss(){ try { return window.sessionStorage || null; } catch(_){ return null; } }
+  function get(k){
+    var v = null, l = ls(), s = ss();
+    try { if (l) v = l.getItem(k); } catch(_){}
+    if (v == null) { try { if (s) v = s.getItem(k); } catch(_){} }
+    if (v == null && Object.prototype.hasOwnProperty.call(MEM, k)) v = MEM[k];
+    return v;
+  }
+  function del(k){
+    var l = ls(), s = ss();
+    try { if (l) l.removeItem(k); } catch(_){}
+    try { if (s) s.removeItem(k); } catch(_){}
+    delete MEM[k];
+  }
+  function setLocal(k, v){ var l = ls(); if (!l) return false; try { l.setItem(k, v); return true; } catch(_){ return false; } }
+  function evict(k, v){   /* 空間滿：從最大的暫存刪起，每刪一筆就再試寫一次 */
+    var l = ls(), list = [], i;
+    if (!l) return false;
+    try { for (i = 0; i < l.length; i++) { var x = l.key(i); if (x && CACHE_RE.test(x)) list.push([x, (l.getItem(x) || '').length]); } } catch(_){ return false; }
+    list.sort(function(a, b){ return b[1] - a[1]; });
+    for (i = 0; i < list.length; i++) {
+      try { l.removeItem(list[i][0]); } catch(_){}
+      if (setLocal(k, v)) return true;
+    }
+    return false;
+  }
+  function put(k, v){   /* 回傳存到哪裡：'local'／'session'／'memory' */
+    var s = ss(), l;
+    v = String(v);
+    if (setLocal(k, v) || evict(k, v)) { try { if (s) s.removeItem(k); } catch(_){} delete MEM[k]; return 'local'; }
+    try { l = ls(); if (l) l.removeItem(k); } catch(_){}
+    try { if (s) { s.setItem(k, v); delete MEM[k]; return 'session'; } } catch(_){}
+    MEM[k] = v; return 'memory';
+  }
+  function jsonp(qs, onData, onFail){   /* 送一發；回傳「收掉這一發」的函式（之後晚到的回應被吃掉，不報錯） */
+    var name = '__ac' + rid(), s = document.createElement('script'), over = false;
+    function end(){ if (over) return false; over = true; window[name] = noop; if (s.parentNode) s.parentNode.removeChild(s); return true; }
+    window[name] = function(d){ if (end()) onData(d); };
+    s.onerror = function(){ if (end()) onFail(); };
+    s.src = AUTH_API + '?' + qs + '&callback=' + name;
+    (document.head || document.documentElement).appendChild(s);
+    return end;
+  }
+  function parse(t){   /* 權限中心一律回 callback(...)（不帶 callback 參數時名字就是 callback）→ 剝掉外層；日後改回純 JSON 也吃 */
+    var m = /^\s*[\w$.]+\(([\s\S]*)\)\s*;?\s*$/.exec(t);
+    return JSON.parse(m ? m[1] : t);
+  }
+  function call(qs, onData, onFail){   /* 送一發（見 ④）：先 fetch 不帶 Google cookie，fetch 本身出錯才改走 JSONP；回傳「收掉這一發」的函式 */
+    var over = false, ac = null, endJ = null;
+    function end(){ if (over) return false; over = true; if (ac) { try { ac.abort(); } catch(_){} } if (endJ) endJ(); return true; }
+    function give(f, d){ setTimeout(function(){ f(d); }, 0); }   /* 移出 promise 鏈，閘門程式出錯時 console 看得到 */
+    if (!window.fetch) return jsonp(qs, onData, onFail);
+    try { ac = window.AbortController ? new AbortController() : null; } catch(_){ ac = null; }
+    fetch(AUTH_API + '?' + qs + '&callback=__acf', ac ? { credentials: 'omit', cache: 'no-store', signal: ac.signal } : { credentials: 'omit', cache: 'no-store' })
+      .then(function(r){
+        if (over) return;
+        if (!r.ok) { if (end()) give(onFail); return; }   /* Google 回 404／5xx＝跟 JSONP 的 onerror 一樣，交給上層補發 */
+        return r.text().then(function(t){
+          var d;
+          try { d = parse(t); } catch(_){ if (end()) give(onFail); return; }   /* 回的是 HTML 錯誤頁 */
+          if (end()) give(onData, d);
+        });
+      })
+      .catch(function(){   /* fetch 本身失敗（CORS 被擋、網路、錯誤頁沒帶 CORS 標頭）→ 這一發改走 JSONP */
+        if (over) return;
+        endJ = jsonp(qs, function(d){ if (end()) onData(d); }, function(){ if (end()) onFail(); });
+      });
+    return end;
+  }
+  function mark(){ try { var l = ls(); if (l) l.setItem(PING_KEY, String(Date.now())); } catch(_){} }
+  function warm(nav){   /* nav＝馬上要換頁（hub 點卡片）：改用 keepalive，換頁後請求照樣送達 */
+    var last = 0, now = Date.now(), l = ls();
+    try { last = Number(l && l.getItem(PING_KEY)) || 0; } catch(_){}
+    if (now - last >= 0 && now - last < 90000) return false;
+    mark();
+    if (nav && window.fetch) {
+      try { fetch(AUTH_API + '?action=ping&callback=__acnav', { mode: 'no-cors', credentials: 'omit', keepalive: true, cache: 'no-store' }).catch(noop); return true; } catch(_){}
+    }
+    (function ping(k){
+      var t = setTimeout(function(){ end(); if (k < 2) ping(k + 1); }, 8000);
+      var end = call('action=ping', function(){ clearTimeout(t); }, function(){ clearTimeout(t); if (k < 2) setTimeout(function(){ ping(k + 1); }, 2500); });
+    })(1);
+    return true;
+  }
+  function read(qs, cb, prog){   /* 唯讀請求（verify、login、admin_list）＝可以安全重送 */
+    var t0 = Date.now(), done = false, n = 0, live = 0, ends = [], timers = [], lastErr = '';
+    function finish(r){
+      var i;
+      if (done) return;
+      done = true;
+      for (i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+      for (i = 0; i < ends.length; i++) ends[i]();
+      if (r && r.ok) mark();
+      cb(r);
+    }
+    function fail(){
+      finish({ ok: false, net: true, error: navigator.onLine === false ? '這台裝置目前沒有網路，請確認 Wi-Fi 後再按一次'
+        : lastErr ? '權限中心暫時無法回應，請稍後再按一次（' + lastErr.slice(0, 60) + '）'
+        : '連不上權限中心，請檢查網路後再按一次' });
+    }
+    function again(){
+      if (n < 3 && Date.now() - t0 < 26000) timers.push(setTimeout(fire, 700));
+      else if (live <= 0) fail();
+    }
+    function fire(){
+      if (done || n >= 3) return;
+      n++; live++;
+      if (n > 1 && prog) { try { prog('連線較慢，自動重試中（第 ' + n + ' 次）…'); } catch(_){} }
+      ends.push(call(qs, function(d){
+        live--;
+        if (done) return;
+        if (d && d.ok) return finish(d);
+        if (d && (d.locked || d.expired || d.denied || FINAL_RE.test(String(d.error || '')))) return finish(d);
+        lastErr = String((d && d.error) || lastErr);   /* 其他錯誤（GAS 例外、空回應）＝暫時性 → 補下一發 */
+        again();
+      }, function(){ live--; if (!done) again(); }));
+    }
+    fire();
+    timers.push(setTimeout(fire, 6000), setTimeout(fire, 14000), setTimeout(fail, 32000));
+  }
+  function verify(dash, pwd, cb, prog){   /* rq＝這一次按鈕的編號，補發的幾發都一樣（現在的 GAS 不看它；日後 GAS 可用它讓同一次按鈕的錯誤密碼只算 1 次） */
+    read('action=verify&dashboard=' + encodeURIComponent(dash) + '&pwd=' + encodeURIComponent(pwd) + '&rq=' + rid(), cb, prog);
+  }
+  /* ── ⑤ v3 通行證 ──  一張＝{t 通行證, i 身分代號, n 身分名稱, l 是誰（新品申請表身分才有）, x 到期時間, g 能開的頁, a 權限後台(edit／view／空), c 上次回權限中心確認的時間} */
+  function plist(){   /* 還沒過期的通行證 */
+    var a, out = [], now = Date.now(), i, p;
+    try { a = JSON.parse(get(PASS_KEY) || '[]'); } catch(_){ a = null; }
+    if (!a || !a.length) return out;
+    for (i = 0; i < a.length; i++) { p = a[i]; if (p && p.t && p.g && p.g.length != null && Number(p.x) > now) out.push(p); }
+    return out;
+  }
+  function psave(a){ if (a.length) put(PASS_KEY, JSON.stringify(a)); else del(PASS_KEY); }
+  function lv(a){ return a === 'edit' ? 2 : a === 'view' ? 1 : 0; }
+  function covers(q, p){   /* q 這張完全包含 p（能開的頁、效期、權限後台都不輸） */
+    var i;
+    if (Number(q.x) < Number(p.x) || lv(q.a) < lv(p.a)) return false;
+    for (i = 0; i < p.g.length; i++) if (q.g.indexOf(p.g[i]) < 0) return false;
+    return true;
+  }
+  function tidy(a){   /* 被別張完全包含的丟掉；兩張一樣大留後面那張（較新） */
+    var out = [], i, j, drop;
+    for (i = 0; i < a.length; i++) {
+      drop = false;
+      for (j = 0; j < a.length && !drop; j++) if (j !== i && covers(a[j], a[i]) && !(covers(a[i], a[j]) && i > j)) drop = true;
+      if (!drop) out.push(a[i]);
+    }
+    return out;
+  }
+  function keepPass(r){   /* 把 login 回來的通行證收進來 */
+    var a = plist(), out = [], i;
+    for (i = 0; i < a.length; i++) if (a[i].t !== r.token) out.push(a[i]);
+    out.push({ t: r.token, i: r.ident || '', n: r.ident_name || '', l: r.label || '', x: Number(r.exp) || 0, g: r.grants || [], a: r.admin || '', c: Date.now() });
+    psave(tidy(out));
+  }
+  function pass(id){   /* 能開這一頁的通行證（有好幾張拿權限最大的）；不給 id＝手上權限最大的那張；沒有回 null */
+    var a = plist(), best = null, i;
+    for (i = 0; i < a.length; i++) if ((!id || a[i].g.indexOf(id) >= 0) && (!best || a[i].g.length > best.g.length)) best = a[i];
+    return best;
+  }
+  function can(id){ return !!pass(id); }
+  function token(id){ var p = pass(id); return p ? p.t : ''; }   /* 給後端驗的那一串（當密碼送） */
+  function login(pwd, dash, cb, prog){   /* dash＝在哪一頁登入（可空）。回應多 here（這一頁開不開得了）、need（開不了時要哪個身分）、ident_name */
+    read('action=login&dashboard=' + encodeURIComponent(dash || '') + '&pwd=' + encodeURIComponent(pwd) + '&rq=' + rid(), function(r){
+      if (r && !r.ok && /unknown action/.test(String(r.error || ''))) {   /* 權限中心被退回舊版 → 照舊只驗這一頁 */
+        if (!dash) return cb({ ok: false, legacy: true, error: '權限中心目前是舊版，請到各儀表板頁輸入密碼' });
+        return verify(dash, pwd, function(r2){ if (r2) r2.legacy = true; cb(r2); }, prog);
+      }
+      if (r && r.ok && r.token) { try { keepPass(r); } catch(_){} }
+      cb(r);
+    }, prog);
+  }
+  function patch(tok, fn){   /* 改某一張通行證（fn 回 null＝收掉） */
+    var a = plist(), out = [], i, q;
+    for (i = 0; i < a.length; i++) {
+      if (a[i].t === tok) { q = fn(a[i]); if (q) out.push(q); }
+      else out.push(a[i]);
+    }
+    psave(out);
+  }
+  function recheck(cb){   /* cb(changed)：changed＝有通行證被收掉或能開的頁變了 */
+    var a = plist(), now = Date.now(), todo = [], left, changed = false, i;
+    for (i = 0; i < a.length; i++) if (!(now >= Number(a[i].c) && now - Number(a[i].c) < RECHECK_MS)) todo.push(a[i].t);
+    left = todo.length;
+    if (!left) { if (cb) cb(false); return; }
+    function one(tok){
+      function done(){ if (--left <= 0 && cb) cb(changed); }
+      function later(){ patch(tok, function(p){ p.c = Date.now() - RECHECK_MS + 300000; return p; }); done(); }   /* 連不上：5 分鐘後再問，不動通行證 */
+      patch(tok, function(p){ p.c = now; return p; });   /* 先記「問過了」，同時開著的其他分頁就不會重複問 */
+      call('action=check&token=' + encodeURIComponent(tok), function(d){
+        if (d && d.ok && d.token === tok) {
+          patch(tok, function(p){
+            var g = d.grants || [];
+            if (g.join('|') !== p.g.join('|') || (d.admin || '') !== p.a) changed = true;
+            p.g = g; p.a = d.admin || ''; p.n = d.ident_name || p.n; p.x = Number(d.exp) || p.x; p.c = Date.now();
+            return p;
+          });
+          return done();
+        }
+        if (d && d.expired) { patch(tok, function(){ return null; }); changed = true; return done(); }
+        later();
+      }, later);
+    }
+    for (i = 0; i < todo.length; i++) one(todo[i]);
+  }
+  function logout(){
+    var a = plist(), keep = [], ks = [], i, k;
+    for (i = 0; i < a.length; i++) if (a[i].i === 'page' && a[i].g.length === 1 && a[i].g[0] === STAY) keep.push(a[i]);
+    psave(keep);
+    function scan(st){ var j, x; if (!st) return; try { for (j = 0; j < st.length; j++) { x = st.key(j); if (x && OUT_RE.test(x) && x !== 'dash_auth_' + STAY) ks.push(x); } } catch(_){} }
+    scan(ls()); scan(ss());
+    for (k in MEM) if (Object.prototype.hasOwnProperty.call(MEM, k) && OUT_RE.test(k) && k !== 'dash_auth_' + STAY) ks.push(k);
+    for (i = 0; i < ks.length; i++) del(ks[i]);
+  }
+  window.__dashAuth = { api: AUTH_API, ver: 3, get: get, put: put, del: del, warm: warm, read: read, verify: verify, call: call,   /* call＝只送一發（admin-auth 的寫入用） */
+    login: login, pass: pass, can: can, token: token, recheck: recheck, logout: logout };
+})();
+/* ===== AUTH-CORE v3 END ===== */
+/* 2026-07-30 儀表板權限閘門 v1：密碼由「權限中心」GAS 集中管理（Sheet dim_auth），每頁獨立密碼＋TTL
+   2026-10-02 v2（待處理事項 1002 #3）：連線與儲存改用上方 AUTH-CORE（自動重試／預熱／空間滿不卡）。
+   2026-11-18 v3（密碼重建第 2 段）：登入一次整站通行。①手上有能開這一頁的通行證 → 直接進，不問密碼 ②舊版登入紀錄／緊急繞過（dash_auth_<id> = {exp}，沒有 p 記號）效期內照舊放行
+   ③都沒有才出密碼框；輸入任何一個身分的密碼都可以（門市／體驗中心／老闆…），權限中心認出身分後發通行證，之後其他頁不用再輸入。密碼對但這一頁開不了 → 告訴他要用哪一種密碼。
+   本段各儀表板一字不差，只有 DASH_ID、DASH_NAME 兩行不同（P&L 放行旗標、食譜簽核連結也寫在這裡，依 DASH_ID 生效）。 */
+(function(){
+  var DASH_ID = 'tablet_i18n';
+  var DASH_NAME = '平板外語食譜';   /* 與 dim_auth 的 name 欄一致 */
+  var KEY = 'dash_auth_' + DASH_ID, A = window.__dashAuth;
+  /* 只有食譜系統：2026-09-29 B 階段簽核連結（#sign=）不經本頁密碼，改由簽核頁用簽核人 PIN 驗證（看內容一定要 PIN）；
+     簽核頁不載入其他分頁的資料，換成其他網址會整頁重新載入、重新過這道密碼 */
+  if (DASH_ID === 'recipe' && /^#sign=/.test(location.hash || '')) { window.__SIGN_MODE = true; return; }
+  /* 放行旗標：P&L 靠 __pnlAuthed／__pnlStartApp 決定何時開始抓資料（2026-08-12c，見該頁 autoLoginFromHub）；其他頁多一個旗標無影響 */
+  function pass(){
+    window['__' + DASH_ID + 'Authed'] = true;
+    var f = window['__' + DASH_ID + 'StartApp'];
+    if (f) { window['__' + DASH_ID + 'StartApp'] = null; f(); }
+  }
+  /* 有能開這一頁的通行證 → 把這一頁的登入紀錄對齊通行證（P&L、訂位、月會自己的程式還在讀這一格；p:1＝這筆是跟著通行證的，通行證沒了就不算數） */
+  function live(){
+    var p = A.pass(DASH_ID), o = null;
+    if (!p) return false;
+    try { o = JSON.parse(A.get(KEY) || 'null'); } catch(_){}
+    if (!(o && o.p && o.exp === p.x)) A.put(KEY, JSON.stringify({ exp: p.x, p: 1 }));
+    return true;
+  }
+  if (live()) {
+    pass();
+    /* 背景確認通行證還有效（每張每小時最多問一次）。被收回（密碼換了、停用、換組）→ 清掉這一頁的紀錄，下次開頁就要重新登入；不打斷正在用的人 */
+    A.recheck(function(changed){ if (changed && !A.can(DASH_ID)) A.del(KEY); });
+    return;
+  }
+  try {
+    var o = JSON.parse(A.get(KEY) || 'null');
+    if (o && !o.p && o.exp && Date.now() < o.exp) { pass(); return; }      /* 舊版登入紀錄／緊急繞過：效期內 → 放行 */
+  } catch(_){}
+  A.del(KEY);
+  document.documentElement.style.visibility = 'hidden';
+  /* 2026-08-05 效能：閘門顯示的同時先 ping 預熱權限中心 GAS，使用者輸完密碼時引擎已暖機（2026-10-02 起全站 90 秒節流＋沒回應補一次） */
+  A.warm();
+  function show(){
+    var me = A.pass();   /* 已經登入、但這一頁開不了的人：告訴他現在是誰 */
+    var d = document.createElement('div');
+    d.id = 'authGate';
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#4A3228;display:flex;align-items:center;justify-content:center;visibility:visible';
+    d.innerHTML = '<div style="background:#fff;border-radius:14px;padding:28px 26px;width:min(320px,86vw);text-align:center;font-family:system-ui">'
+      + '<div style="font-size:17px;font-weight:800;color:#4A3228;margin-bottom:4px">🔐 ' + (DASH_NAME || document.title.split(/[|｜—]/)[0].trim() || '儀表板') + '</div>'
+      + '<div style="font-size:12px;color:#6F4E45;margin-bottom:14px">請輸入密碼<br>登入一次，其他頁面不用再輸入</div>'
+      + '<div id="agWho" style="font-size:12px;color:#8B3A2A;font-weight:700;margin:-6px 0 12px;display:none"></div>'
+      + '<div style="position:relative">'
+      + '<input id="agPwd" type="password" autocomplete="new-password" name="pw-' + DASH_ID + '" data-lpignore="true" data-1p-ignore style="width:100%;box-sizing:border-box;padding:10px 40px 10px 10px;border:1px solid #D8C8BE;border-radius:8px;font-size:15px">'
+      + '<button type="button" id="agEye" aria-label="顯示密碼" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);border:none;background:none;font-size:16px;cursor:pointer;padding:4px;line-height:1">👁</button>'
+      + '</div>'
+      + '<div id="agErr" style="color:#C43030;font-size:12px;min-height:16px;margin:6px 0"></div>'
+      + '<button id="agBtn" style="width:100%;padding:10px;border:none;border-radius:8px;background:#7B4B36;color:#fff;font-size:15px;font-weight:700;cursor:pointer">進入</button>'
+      + '<div style="margin-top:12px"><a href="hub.html" style="font-size:12px;color:#6F4E45">⬅ 回首頁</a></div></div>';
+    document.body.appendChild(d);
+    var inp = document.getElementById('agPwd'), btn = document.getElementById('agBtn'), err = document.getElementById('agErr'), who = document.getElementById('agWho');
+    if (me && me.n && who) { who.textContent = '目前登入的是「' + me.n + '」，這一頁要用更高一層的密碼'; who.style.display = 'block'; }
+    /* 2026-09-03 修跨頁自動填入污染：瀏覽器可能在建立後才把別頁已存密碼填進來，分三個時點強制清空 */
+    inp.value=''; setTimeout(function(){ inp.value=''; }, 60); setTimeout(function(){ inp.value=''; }, 300);
+    var eye = document.getElementById('agEye');
+    if (eye) eye.onclick = function(){
+      var showPw = inp.type === 'password';
+      inp.type = showPw ? 'text' : 'password';
+      eye.textContent = showPw ? '🙈' : '👁';
+      inp.focus();
+    };
+    var busy = false;   /* 驗證中再按 Enter／進入不重送 */
+    function go(){
+      var v = (inp.value||'').trim(); if (!v || busy) return;
+      busy = true; btn.disabled = true; btn.textContent = '驗證中…'; err.textContent = '';
+      A.login(v, DASH_ID, function(r){
+        busy = false; err.style.color = '#C43030';
+        if (r && r.ok && r.here !== false) {
+          /* 有通行證 → live() 記成跟著通行證的紀錄；權限中心是舊版（沒有通行證）→ 照舊只記這一頁 */
+          if (!live()) A.put(KEY, JSON.stringify({ exp: Date.now() + (Number(r.ttl_hours) || 12) * 3600 * 1000 }));
+          /* 2026-08-05 效能：比照 POS 08-03 修法，不再 location.reload()。
+             頁面在輸入密碼期間已於遮罩後完成資料載入與渲染，重整會全部重跑（多等 5-15 秒），
+             改為就地拆除遮罩即可。 */
+          if (d && d.parentNode) d.parentNode.removeChild(d);
+          document.documentElement.style.visibility = '';
+          pass();
+        } else {
+          var _msg = (r && r.error) || '驗證失敗';
+          if (r && r.ok) {   /* 密碼是對的（已登入成那個身分），只是這一頁開不了 */
+            _msg = '這是「' + (r.ident_name || '其他身分') + '」的密碼，開不了這一頁' + (r.need ? '。這一頁要用：' + r.need + ' 的密碼' : '');
+            inp.value = '';
+            if (who) who.style.display = 'none';
+          }
+          /* 2026-09-03 只在密碼錯誤時附加說明，連線失敗／逾時／已停用維持原文。
+             2026-10-02 也只有密碼錯誤才清空欄位；連不上時保留密碼，直接再按一次「進入」即可 */
+          else if (_msg.indexOf('密碼錯誤') > -1) { _msg += '（欄位若已被瀏覽器預填，請先清空再輸入）'; inp.value = ''; }
+          err.textContent = _msg;
+          btn.disabled = false; btn.textContent = '進入';
+          if (eye && inp.type !== 'password') { inp.type = 'password'; eye.textContent = '👁'; }
+          inp.focus();
+        }
+      }, function(t){ err.style.color = '#6F4E45'; err.textContent = t; });
+    }
+    btn.onclick = go;
+    inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') go(); });
+    setTimeout(function(){ inp.focus(); }, 150);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+  else show();
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Noto+Serif+TC:wght@700&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;600;700;800&display=swap">
+<style>
+
+/* 2026-12-04 外觀第 4 版：嚴格 5 色（暖黃 #FDD35C、深酒紅 #7D1D17、奶油 #FCEAD6、鼠尾草綠 #72A276、霧感紫 #8D80AD）＋純白 #FFFFFF。
+   深淺層次只用這 5 色的透明度變化，不加任何其他顏色。只改外觀；內容、步驟順序、圖片、影片、拿料規則都沒動。 */
+:root{--sun:#FDD35C;--wine:#7D1D17;--cream:#FCEAD6;--sage:#72A276;--mist:#8D80AD;--white:#FFFFFF;
+  --w70:rgba(125,29,23,.72);--w50:rgba(125,29,23,.5);--w18:rgba(125,29,23,.18);--w10:rgba(125,29,23,.1);
+  --sun40:rgba(253,211,92,.45);--sun20:rgba(253,211,92,.22);--sage20:rgba(114,162,118,.2);--mist15:rgba(141,128,173,.15);
+  --serif:"Playfair Display","Noto Serif TC",Georgia,serif;
+  --sans:"Plus Jakarta Sans","Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+  --shadow:0 1px 2px rgba(125,29,23,.06),0 8px 22px rgba(125,29,23,.1)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:var(--sans);color:var(--wine);background:var(--cream);font-size:17px;font-size:clamp(15px,1.75vw,21px);line-height:1.7;-webkit-text-size-adjust:100%;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{margin:0}
+#app{position:fixed;left:0;top:0;right:0;bottom:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);background:var(--cream)}
+.msg{margin:auto;padding:30px;text-align:center;color:var(--wine)}
+.msg button{margin-top:14px;border:none;border-radius:12px;background:var(--wine);color:var(--white);padding:10px 24px;font-weight:700}
+
+/* 原型控制列（給說明的人用，不是客人畫面的一部分） */
+#pbar{flex:0 0 auto;background:var(--wine);color:var(--cream);font-size:13px;display:flex;align-items:center;padding:6px 10px;flex-wrap:wrap;line-height:1.5}
+#pbar>*{margin:2px 8px 2px 0}
+#pbar .tag{background:var(--sun);color:var(--wine);border-radius:999px;padding:1px 10px;font-weight:700;font-size:12px}
+#pbar .seg{display:inline-flex;border:1px solid rgba(252,234,214,.4);border-radius:999px;overflow:hidden}
+#pbar .seg button{background:none;border:none;color:var(--cream);padding:5px 12px;font-size:13px}
+#pbar .seg button.on{background:var(--cream);color:var(--wine);font-weight:700}
+#pbar .sp{flex:1;margin:0}
+#pbar .cnt{color:rgba(252,234,214,.75)}
+#pbar .lk{background:none;border:1px solid rgba(252,234,214,.4);border-radius:999px;color:var(--cream);padding:5px 12px;font-size:13px}
+#pmini{position:fixed;right:8px;top:8px;top:calc(8px + env(safe-area-inset-top));z-index:60;background:var(--wine);color:var(--white);border:none;border-radius:999px;padding:5px 12px;font-size:12px;opacity:.8;display:none}
+
+/* 頂部階段列：目前＝暖黃膠囊；未到＝白膠囊；做完的勾＝鼠尾草綠 */
+#hdr{flex:0 0 auto;display:flex;align-items:center;padding:10px 14px;background:var(--cream);border-bottom:1px solid var(--w18)}
+.stages{flex:1;min-width:0;display:flex;overflow-x:auto;scrollbar-width:none}.stages::-webkit-scrollbar{display:none}
+.st{flex:0 0 auto;display:flex;align-items:center;border:1px solid var(--w18);border-radius:999px;padding:4px 14px;margin-right:6px;background:var(--white);color:var(--wine);font-weight:700;font-size:.8em;white-space:nowrap}
+.st>*+*{margin-left:6px}
+.st.done{background:var(--white);color:var(--wine)}
+.st.done>span+span{color:var(--sage);font-weight:900}
+.st.on{background:var(--sun);color:var(--wine);border-color:var(--sun)}
+.st .dots{display:inline-flex}.st .dots i{width:7px;height:7px;border-radius:50%;background:var(--w18);margin-left:3px}.st .dots i.d{background:var(--wine)}
+.tm{flex:0 0 auto;margin-left:8px;border-radius:999px;padding:5px 14px;font-weight:800;font-size:.82em;background:var(--white);color:var(--wine);border:1.5px solid var(--wine);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tm.done{background:var(--wine);color:var(--white);border-color:var(--wine);animation:blink 1.1s infinite}
+@keyframes blink{50%{opacity:.55}}
+#prog{flex:0 0 auto;height:4px;background:var(--w10)}#prog i{display:block;height:100%;width:0;background:var(--sun);transition:width .3s}
+
+#main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.pg{min-height:100%;width:100%;max-width:1160px;margin:0 auto;padding:24px 22px 32px;display:flex;flex-direction:column}
+.pg.done{max-width:900px}
+.pg>*+*{margin-top:16px}
+.ptitle{font-family:var(--serif);font-weight:700;font-size:1.6em;line-height:1.3;color:var(--wine)}
+.ptitle small{display:inline-block;vertical-align:middle;margin-left:12px;font-family:var(--sans);font-size:.5em;font-weight:800;color:var(--wine)}
+.hint{align-self:flex-start;background:var(--sun);color:var(--wine);border-radius:999px;padding:3px 14px;font-weight:700;font-size:.85em}
+
+/* 文字（後台食譜裡的紅、藍字由程式改成酒紅粗體，綠字改鼠尾草綠） */
+.ln{display:flex;align-items:flex-start;padding:6px 8px;margin:0 -8px;border-radius:10px;transition:background .2s}
+.ln .no{flex:0 0 1.85em;width:1.85em;height:1.85em;border-radius:50%;background:var(--wine);color:var(--white);font-weight:800;font-size:.88em;display:flex;align-items:center;justify-content:center;margin:.1em 12px 0 0}
+.ln .tx{flex:1;min-width:0}
+.ln.sub{padding-left:calc(1.85em * .88 + 20px)}
+.ln.cap .tx{font-weight:700}
+.ln[data-ln]{cursor:pointer}
+.ln.lnd{background:var(--sage20)}
+.ln.lnd .no{background:var(--sage);color:transparent;position:relative}
+.ln.lnd .no:after{content:"✓";position:absolute;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;color:var(--white);font-weight:800}
+.ln.lnd .tx{opacity:.6}
+.big{font-size:1.25em;font-weight:800}
+.note{color:var(--wine);font-weight:800;font-size:.9em;padding:2px 0 2px calc(1.85em * .88 + 12px)}
+.lead{color:var(--w70);font-size:.95em;padding:2px 0}
+.badge{display:inline-flex;align-items:center;margin-top:8px;font-size:.74em;font-weight:700;border-radius:999px;padding:3px 14px;background:var(--white);border:1.5px solid var(--wine);color:var(--wine)}
+.thumbs{display:flex;flex-wrap:wrap;margin-top:8px}.thumbs img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--w18);margin:0 8px 8px 0;cursor:pointer;background:var(--white)}
+details.tips{background:var(--sage20);border-radius:12px;padding:10px 16px;color:var(--wine);font-size:.92em;border:1px solid var(--sage)}
+details.tips summary{font-weight:800;cursor:pointer;color:var(--wine)}
+details.tips p{margin:8px 0 0}
+.zb{position:absolute;right:10px;top:10px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(125,29,23,.62);color:var(--white);font-size:17px;line-height:1;z-index:2}
+.mcap{position:absolute;left:10px;top:10px;background:rgba(125,29,23,.78);color:var(--white);border-radius:999px;padding:1px 12px;font-size:.78em;font-weight:700;z-index:2;max-width:80%}
+
+/* 圖片影片還沒載入時先顯示的字（載入後會被蓋住） */
+.mbox:before,.pmedia:before,.cmedia:before{content:"載入中…";position:absolute;left:0;right:0;top:50%;margin-top:-.8em;text-align:center;color:var(--w50);font-size:.85em}
+/* 版面 A：左媒體（酒紅框）、右邊一欄放全部步驟 */
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-gap:24px;gap:24px;align-items:start}
+.mbox{position:relative;background:var(--cream);border:2px solid var(--wine);border-radius:12px;overflow:hidden;height:0;padding-top:56.25%;width:100%;box-shadow:var(--shadow)}
+.mbox>video,.mbox>img{width:100%;height:100%;object-fit:contain;display:block;position:absolute;left:0;top:0}
+.mbox .ph{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;padding:24px;font-family:var(--serif);font-size:1.2em;font-weight:700;text-align:center;color:var(--wine);background:var(--cream)}
+.mdots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;z-index:2;pointer-events:none}
+.mdots i{width:9px;height:9px;border-radius:50%;background:var(--white);box-shadow:0 0 0 1px var(--w50);margin:0 3px}.mdots i.on{background:var(--sun)}
+.lcol{min-width:0}.lcol>*+*{margin-top:14px}
+.side{display:flex;flex-direction:column;min-height:0;min-width:0}
+.side>*+*{margin-top:12px}
+.grp{display:block;width:100%;text-align:left;border:1px solid var(--w18);border-left:4px solid transparent;border-radius:12px;padding:12px 16px;background:var(--white);cursor:pointer;transition:border-color .2s,background .2s}
+.grp.on{background:var(--sun40);border-color:var(--sun);border-left-color:var(--wine)}
+
+/* 版面 B、C 已停用（只留 A），樣式保留以防日後要切回 */
+.panels{display:grid;grid-gap:16px;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.panels.n3,.panels.n5{grid-template-columns:repeat(3,minmax(0,1fr))}
+.panels.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pan{border:1px solid var(--w18);border-radius:12px;overflow:hidden;background:var(--white);cursor:pointer}
+.pan.on{border-color:var(--sun);box-shadow:0 0 0 3px var(--sun40)}
+.pmedia{position:relative;background:var(--cream);height:0;padding-top:56.25%}
+.pmedia>video,.pmedia>img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain}
+.ptext{padding:12px 16px 14px}
+.pgC .cgrp{width:100%;max-width:780px;margin-left:auto;margin-right:auto}
+.cmedia{position:relative;background:var(--cream);border:2px solid var(--wine);border-radius:12px;overflow:hidden;margin-bottom:12px;width:100%}
+.cmedia>video,.cmedia>img{position:relative;z-index:1;width:100%;max-height:46vh;object-fit:contain;display:block}
+
+/* 拿料頁 */
+.flow{color:var(--w70);font-size:.92em}
+.pkbar{display:flex;align-items:center;flex-wrap:wrap}
+.pkbar>*{margin:0 10px 4px 0}
+.pkbar .cntg{font-weight:800}
+.pkbar button{border:1.5px solid var(--wine);background:var(--white);color:var(--wine);border-radius:999px;padding:6px 18px;font-size:.85em;font-weight:700}
+.sec{font-family:var(--serif);font-size:1.1em;font-weight:700;color:var(--wine);padding-bottom:6px;border-bottom:1px solid var(--w18)}
+.bowls{display:grid;grid-gap:16px;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.bowl,.zcard,.tools{border:1px solid var(--w18);border-radius:12px;background:var(--white);overflow:hidden;box-shadow:var(--shadow)}
+.bh{display:flex;align-items:center;padding:8px 12px;background:var(--cream);font-weight:800;font-size:.9em}
+.bh>*+*{margin-left:8px}
+.lt{flex:0 0 auto;min-width:1.7em;height:1.7em;border-radius:999px;background:var(--cream);color:var(--wine);display:inline-flex;align-items:center;justify-content:center;font-size:.85em;font-weight:900;padding:0 .3em;box-shadow:inset 0 0 0 1px var(--w18)}
+.bh img{width:30px;height:30px;object-fit:contain}
+.bh .use{margin-left:auto;padding-left:8px;font-weight:600;color:var(--w70);font-size:.85em;text-align:right}
+.it{display:flex;align-items:center;padding:12px 14px;border-top:1px dashed var(--w18);cursor:pointer;min-height:48px;background:var(--white);width:100%;border-left:none;border-right:none;border-bottom:none;text-align:left}
+.it>*+*{margin-left:8px}
+.it .chk{flex:0 0 22px;width:22px;height:22px;border:2px solid var(--w50);border-radius:6px;position:relative}
+.it.got{background:var(--sage20)}.it.got .nm,.it.got .q{opacity:.45;text-decoration:line-through}
+.it.got .chk{background:var(--sage);border-color:var(--sage)}
+.it.got .chk:after{content:"";position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid var(--white);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.it .nm{flex:1;min-width:3.5em;font-weight:700}
+.it .q{font-weight:900;color:var(--wine);white-space:nowrap;font-variant-numeric:tabular-nums}
+.zone{flex:0 0 auto;font-size:.72em;font-weight:700;border-radius:6px;padding:1px 9px;white-space:nowrap}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.zh{display:flex;align-items:center;padding:9px 12px;font-weight:800}
+.zh button{margin-left:auto;border:none;background:var(--white);color:var(--wine);border-radius:999px;padding:4px 14px;font-size:.8em;font-weight:700;box-shadow:0 1px 3px var(--w18)}
+.zones{display:grid;grid-gap:16px;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.ipk{background:var(--white);border:1px solid var(--w18);border-left:4px solid var(--wine);border-radius:12px;padding:10px 16px;font-size:.92em}
+.ipk5 ul{margin:6px 0 0;padding:0;list-style:none}.ipk5 li{margin:4px 0;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.ipk5 li .lt{font-size:.8em}
+.btip{padding:4px 10px;border-radius:8px;background:var(--sun20);color:var(--wine);font-size:.88em;font-weight:700;margin:8px 12px 2px}
+.ipk b{margin-right:6px}
+/* 裝碗：這碗裝好幾樣＝暖黃；只裝 1 樣＝奶油色（拿料頁說明文字已同步改，12/4 經營者） */
+.bowl.mg{border:2px solid var(--sun)}.bowl.mg .bh{background:var(--sun40)}
+.lt.mg{background:var(--sun);color:var(--wine);box-shadow:none}.lt.one{background:var(--cream);color:var(--wine)}
+.bcnt{font-size:.78em;font-weight:700;border-radius:999px;padding:1px 10px;white-space:nowrap}
+.bcnt.mg{background:var(--sun);color:var(--wine)}.bcnt.one{background:var(--white);color:var(--wine);box-shadow:inset 0 0 0 1px var(--w18)}
+.it .ord{flex:0 0 auto;font-weight:900;color:var(--wine)}.it .act{font-size:.78em;font-weight:800;color:var(--wine);white-space:nowrap}
+.oarr{text-align:center;color:var(--w50);font-size:.8em;line-height:1;margin:-2px 0}
+.it.nochk{cursor:default;flex-wrap:wrap;row-gap:4px}
+.bowl{min-width:0}
+.pnote{border:1px dashed var(--mist);background:var(--mist15);color:var(--wine);border-radius:10px;padding:6px 12px;font-size:.8em}
+
+/* 倒數 */
+.tctl{border:1.5px solid var(--wine);background:var(--white);border-radius:12px;padding:12px 14px;display:flex;align-items:center;flex-wrap:wrap}
+.tctl>*{margin:2px 10px 2px 0}
+.tctl .go{border:none;border-radius:12px;background:var(--wine);color:var(--white);font-weight:800;padding:9px 18px}
+.tctl .left{font-weight:900;font-size:1.25em;color:var(--wine);font-variant-numeric:tabular-nums}
+.tctl .sm{font-size:.85em;color:var(--w70)}
+.tctl .demo{border:1px dashed var(--mist);background:var(--mist15);color:var(--wine);border-radius:999px;padding:4px 12px;font-size:.78em}
+
+/* 封面：左圓角成品照、右襯線大標＋頁數清單＋酒紅寬按鈕 */
+.cover .cols{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px}
+.cover .mbox{border-radius:16px}
+.cover .ck{font-weight:700;color:var(--wine);font-size:.9em}
+.cover h1{font-family:var(--serif);font-weight:700;font-size:2.2em;line-height:1.22;color:var(--wine)}
+.cover .slist{background:var(--white);border:1px solid var(--w18);border-radius:14px;padding:6px 18px;box-shadow:var(--shadow)}
+.cover .slist div{display:flex;justify-content:space-between;padding:8px 0;font-weight:700;border-top:1px dashed var(--w18)}
+.cover .slist div:first-child{border-top:none}
+.cover .slist span{color:var(--w70);font-weight:600}
+.cover .bigbtn{width:100%}
+.done{align-items:center;justify-content:center;text-align:center}
+.done .pres{white-space:pre-line;text-align:left;background:var(--white);border:1px solid var(--w18);border-radius:12px;padding:14px 18px;max-width:640px;font-size:.92em}
+.bigbtn{border:none;border-radius:12px;background:var(--wine);color:var(--white);font-weight:800;padding:13px 30px;box-shadow:0 6px 16px rgba(125,29,23,.25)}
+
+/* 底部操作列：上一步、步驟清單＝白底酒紅框；下一步＝酒紅底白字 */
+#nav{flex:0 0 auto;display:flex;padding:8px 12px;padding-bottom:calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--w18);background:var(--cream)}
+#nav button{border:1.5px solid var(--wine);border-radius:12px;padding:12px 14px;font-weight:800;font-size:1em;background:var(--white);color:var(--wine);line-height:1.5;min-height:48px}
+#nav button+button{margin-left:8px}
+#nav #prev{flex:1}#nav #next{flex:1.5;background:var(--wine);border-color:var(--wine);color:var(--white)}
+#nav button:disabled{opacity:.35;cursor:default}
+
+/* 手機版底部快捷列（螢幕寬度 767px 以下才出現） */
+#qbar{display:none}
+
+/* 浮層 */
+.ov{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(125,29,23,.78);z-index:100;display:flex;align-items:center;justify-content:center;padding:14px}
+.sheet{position:relative;background:var(--white);border-radius:16px;width:100%;max-width:780px;max-height:92%;overflow:auto;padding:18px 20px;-webkit-overflow-scrolling:touch}
+.sheet h3{font-family:var(--serif);font-size:1.25em;margin-bottom:8px;padding-right:44px}
+.sheet h4{margin:16px 0 4px;font-size:1em;color:var(--wine)}
+.sheet p,.sheet li{font-size:.92em}.sheet ul{margin:4px 0;padding-left:1.2em}
+.sheet table{border-collapse:collapse;width:100%;font-size:.92em}.sheet td,.sheet th{border-bottom:1px solid var(--w18);padding:6px 8px;text-align:left}.sheet th{color:var(--w70)}
+.sheet td.n{font-weight:800;white-space:nowrap}
+.xb{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%;border:none;background:var(--cream);color:var(--wine);font-size:18px;font-weight:800;z-index:3}
+.zoomov .zin{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.zoomov video,.zoomov img{max-width:100%;max-height:100%;border-radius:12px;background:var(--wine)}
+.zoomov .xb{position:fixed;right:14px;top:14px;top:calc(14px + env(safe-area-inset-top));background:var(--white)}
+.slst .sg{font-family:var(--serif);font-weight:700;margin:14px 0 4px;color:var(--wine)}
+.slst button[data-act=go]{display:flex;width:100%;text-align:left;border:none;border-top:1px dashed var(--w18);background:transparent;padding:10px 8px;font-size:.95em;color:var(--wine)}
+.slst button[data-act=go].on{background:var(--sun40);font-weight:800}
+.slst button[data-act=go] span{flex:0 0 2.2em;color:var(--w50)}
+.dlg{position:fixed;left:0;top:0;right:0;bottom:0;z-index:9600;background:rgba(125,29,23,.55);display:flex;align-items:center;justify-content:center}
+.dlg .box{background:var(--white);border-radius:14px;padding:22px;width:340px;max-width:90vw;color:var(--wine)}
+.dlg input{width:100%;padding:10px;font-size:16px;border:1px solid var(--w18);border-radius:8px;margin:10px 0;color:var(--wine)}
+.dlg button{width:100%;padding:10px;border:none;border-radius:10px;background:var(--wine);color:var(--white);font-size:16px;font-weight:700}
+
+@media (min-width:768px){.cover .cols{align-items:stretch}.cover .mbox{height:auto;padding-top:0;min-height:440px;align-self:stretch}}   /* 封面照是直的：照片框跟右邊等高 */
+@media (max-width:820px){
+  .panels,.panels.n3,.panels.n4,.panels.n5{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #pbar .cnt{display:none}
+}
+/* 手機（767px 以下）：全部單欄、字至少 16px、按鈕至少 44px、底部快捷列 */
+@media (max-width:767px){
+  body{font-size:16px}
+  .cols,.cover .cols,.zones{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+  .pg{padding:18px 16px 26px}
+  .ptitle{font-size:1.45em}
+  .ptitle small{display:block;margin:6px 0 0;font-size:.58em}
+  .panels,.panels.n3,.panels.n4,.panels.n5{grid-template-columns:minmax(0,1fr)}
+  .ln{padding:12px 8px;border-bottom:1px dashed var(--w18)}
+  .ln:last-of-type{border-bottom:none}
+  .grp{padding:10px 14px}
+  .badge{min-height:44px;padding:0 18px;font-size:.8em}
+  .zh button{min-height:44px;padding:0 16px}
+  .it{min-height:48px}
+  .cover h1{font-size:1.8em}
+  #app.qon #qbar{display:flex;position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:50;padding:5px;border-radius:999px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);border:1px solid var(--w18);box-shadow:0 8px 28px rgba(125,29,23,.2)}
+  #qbar button{flex:1;min-height:44px;border:none;background:none;border-radius:999px;font-weight:700;font-size:.85em;color:var(--wine);padding:0 4px;white-space:nowrap}
+  #qbar button+button{margin-left:2px}
+  #qbar button:active{background:var(--sun40)}
+  #qbar button:disabled{opacity:.3}
+  #app.qon .pg{padding-bottom:100px}
+}
+@media (max-width:520px){
+  #nav #listBtn{padding-left:10px;padding-right:10px}
+}
+/* ===== 第 6 版：舊變數名稱對到葉玉苓的 5 色（其他同事加的樣式自動跟著用同一套顏色） ===== */
+:root{--ink:#7D1D17;--ink2:rgba(125,29,23,.72);--mute:rgba(125,29,23,.5);--soft:#FCEAD6;--line:rgba(125,29,23,.18);--yel:#FDD35C;--yel2:rgba(253,211,92,.45);--red:#7D1D17;--grn:#72A276;--pur:#8D80AD}
+/* ===== 許翊翔（主廚）加的：先拿容器、步驟頁碗卡片、原型改寫註記 ===== */
+.rwnote{margin:6px 0 2px calc(1.6em * .82 + 10px);padding:4px 10px;border:1.5px dashed var(--sun);border-radius:8px;background:var(--sun20);color:var(--wine);font-size:.85em;font-weight:600}
+.ipkrow{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin:6px 0 4px}
+.chg{border:1px solid var(--w18);border-radius:10px;padding:8px 12px;margin:8px 0;background:var(--white)}
+.chg .ct{font-weight:800;color:var(--wine);margin-bottom:2px}.chg .cpg{font-size:.85em;color:var(--w50);margin-bottom:4px}
+.chg .cl{display:flex;gap:8px;margin:3px 0;line-height:1.5}.chg .ck{flex:0 0 5.5em;font-weight:700;color:var(--wine);font-size:.9em}.chg .cv{flex:1;min-width:0}
+.chg .cchk .ck,.chg .cchk .cv{color:var(--wine)}
+.mnote{font-size:.85em;color:var(--w70)}
+#pbar .mine{background:var(--wine);color:var(--white);border-color:var(--wine)}
+.it .nm.brk{margin-left:-.4em}
+.getc{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:8px 0 4px;padding:8px 12px;border:2px solid var(--sun);border-radius:12px;background:var(--sun20);font-weight:800}
+.getc .gno{color:var(--wine);font-size:1.1em}.getc .gtt{color:var(--wine)}
+.getc .gch{display:inline-flex;align-items:center;gap:4px;background:var(--white);border-radius:999px;padding:2px 12px 2px 4px;border:1px solid var(--w18)}
+.getc .gch img{width:28px;height:28px;object-fit:contain}
+.getc .gch.noimg{padding-left:12px}.getc .gar{font-size:.72em;font-weight:700;color:var(--w70);background:var(--cream);border-radius:6px;padding:1px 6px;margin-left:2px}
+.getc .gnx{color:var(--wine);font-size:.92em;margin-left:auto}
+.ipk5 .bowls{display:flex;flex-wrap:wrap;flex:0 1 auto}.ipk5 .bowl{font-size:1.05em;width:300px;max-width:100%}
+.itools{flex:0 1 300px;min-width:220px;background:var(--white);border:2px solid var(--line);border-radius:14px;overflow:hidden}
+.itools .ith{padding:6px 10px;background:var(--soft);font-weight:800;font-size:.9em}
+.ipk5 .itools ul{margin:0;padding:4px 10px 6px 28px}.ipk5 .itools li{margin:3px 0;display:list-item;list-style:disc}
+/* ===== 陳靜（12/4）：D 逐列對照、拿料頁照區域、封面照片放長、下一步按鈕放大 ===== */
+.pg.cover .cols{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:stretch}
+.pg.cover .mbox{padding-top:0;height:calc(100vh - 190px);min-height:360px}
+/* ===== 陳靜版（2026-12-04）：版面減色、影片＋文字逐列對照、拿料照區域 =====
+   顏色只留 3 種：深咖啡＝文字、黃色＝「現在這一列」、紅色＝用量（後台原本標色的字照舊）。 */
+/* 步驟頁：一列＝一段影片＋它的步驟文字 */
+.rows{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-gap:18px;gap:18px;align-items:center;padding:10px 12px;border-radius:14px;border:3px solid transparent;transition:background .25s,border-color .25s}
+.row+.row{margin-top:4px;border-top-color:transparent;box-shadow:0 -1px 0 var(--line)}
+.row.on{background:var(--yel2);border-color:var(--yel);box-shadow:none}
+.row.on+.row{box-shadow:none}
+/* 12/4 陳靜：沒有影片的列，文字也放右半邊、左邊留白，跟有影片的列對齊；整頁都沒影片才讓文字佔滿 */
+.row.nomedia .rtext{grid-column:2}
+.rows.allnm .row.nomedia{grid-template-columns:minmax(0,1fr)}.rows.allnm .row.nomedia .rtext{grid-column:auto}
+/* 12/4 陳靜：沒影片的句子框起來，跟前後列中間加醒目箭頭，避免客人只看影片那列而跳過 */
+.rows:not(.allnm) .row.nomedia .rtext{background:var(--cream);border:2px dashed var(--w50);border-radius:12px;padding:10px 14px}
+/* 12/4 陳靜：海報頁（等蛋糕時可以看看）圖並排放大 */
+.rows.gal{display:grid;gap:16px}
+.rows.gal .row{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;gap:8px;align-items:start;box-shadow:none;margin-top:0}
+.rows.gal .rmedia{padding-top:0;height:calc(100vh - 300px);min-height:260px;background:var(--cream)}
+.rows.gal .rtext{text-align:center;font-weight:700;font-size:1.1em}
+/* 12/4 陳靜：影片字幕（黑底白字，緊貼影片下方；強調字改黃色） */
+.rleft .rmedia+.rcc{border-radius:0 0 12px 12px}
+.rleft .rmedia:has(+.rcc){border-radius:12px 12px 0 0}
+.rcc{background:#2a0c09;color:#fff;padding:8px 14px 10px;font-weight:700;line-height:1.5;font-size:1em}
+.rcc .rccp{text-align:right;font-size:.75em;color:#bbb;font-weight:600;margin-top:2px}
+.rtext .ln.cur .tx{background:var(--sun);border-radius:4px;box-shadow:0 0 0 3px var(--sun)}
+.rcc .ln{display:flex;align-items:flex-start;margin:2px 0}
+.rcc .no{background:var(--sun)!important;color:#2a0c09!important}
+.rcc .tx,.rcc .tx *{color:#fff!important;background:none!important}
+.rcc .tx [style*="color"],.rcc .tx font[color],.rcc .tx b,.rcc .tx strong{color:var(--sun)!important}
+.rarrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;padding:0 12px;margin:-6px 0;position:relative;z-index:2}
+.rab{justify-self:center;display:inline-flex;align-items:center;gap:10px;background:var(--wine);color:#fff;font-weight:800;font-size:1.1em;padding:4px 20px;border:2px solid #fff;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.rab .rai{font-size:.9em;animation:rabb 1.2s ease-in-out infinite}
+@keyframes rabb{0%,100%{transform:translateY(-2px)}50%{transform:translateY(3px)}}
+.rmedia{position:relative;background:var(--cream);border-radius:12px;overflow:hidden;height:0;padding-top:56.25%}
+.rmedia:before{content:"載入中…";position:absolute;left:0;right:0;top:50%;margin-top:-.8em;text-align:center;color:var(--mute);font-size:.85em}
+.rmedia>video,.rmedia>img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;z-index:1}
+.rmedia .zb{opacity:.45}
+/* 12/4 陳靜：微波爐說明欄（圖下方），提醒不要跟烤箱認錯 */
+.rleft{min-width:0}
+.mwnote{margin-top:8px;border:2px solid var(--wine);background:var(--cream);border-radius:10px;padding:8px 12px}
+.mwnote .mwt{color:var(--wine);font-weight:800;font-size:1.15em;line-height:1.35}
+.mwnote .mwd{color:var(--ink,#3b2a1e);font-size:.95em;line-height:1.5;margin-top:2px}
+.rtext{min-width:0;font-size:1.08em}
+.rtext .ln .no{background:var(--ink)}
+.rtip{margin-top:6px;color:var(--ink2);font-size:.84em;line-height:1.5}
+/* 拿料：先拿碗 → 照區域一區一區裝 */
+.pickR .ptitle small{margin-left:8px}
+.spb{align-self:flex-start;border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 14px;font-size:.85em;font-weight:700;color:var(--ink2)}
+.pickR .ptitle .spb{margin-left:16px;vertical-align:middle;font-size:.62em;background:var(--wine);color:#fff;border:2px solid var(--wine);padding:6px 18px;box-shadow:0 2px 6px rgba(125,29,23,.3);animation:spbp 1.6s ease-in-out infinite}
+@keyframes spbp{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+.pk>*+*{margin-top:12px}
+.pkh{font-weight:800;font-size:1.02em;margin-bottom:8px}
+.bowlrow{display:flex;flex-wrap:wrap}
+.bw{display:flex;flex-direction:column;align-items:center;margin:0 16px 6px 0}
+.bwn{font-size:.78em;color:var(--ink2);margin-top:6px;white-space:nowrap}
+.bi{position:relative;display:inline-flex;flex:0 0 auto;width:58px;height:58px;align-items:center;justify-content:center}
+.bi img{width:100%;height:100%;object-fit:contain}
+.bi .bl{position:absolute;right:-6px;bottom:-4px;min-width:24px;height:24px;border-radius:999px;background:var(--ink);color:#fff;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #fff}
+.bi.bis{width:40px;height:40px}.bi.bis .bl{min-width:20px;height:20px;font-size:12px;right:-6px;bottom:-5px}
+.bi-into{width:auto!important;padding:0 10px;border:1.5px solid var(--ink2);border-radius:8px;background:#fff}
+.bi-into .bin{font-size:.78em;font-weight:800;color:var(--ink2);white-space:nowrap}
+.bi-tool{width:auto!important;padding:0 6px;font-size:.72em;font-weight:700;color:var(--mute);border:1px dashed var(--line);border-radius:8px;height:26px!important}
+.zg{display:grid;grid-gap:12px;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-items:start}
+.zc{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.zh2{display:flex;align-items:center;padding:8px 12px;font-weight:800}
+.zno{flex:0 0 auto;width:1.6em;height:1.6em;border-radius:50%;background:var(--ink);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:.85em;margin-right:8px}
+.zph{height:260px;background:var(--cream)}
+.zph img{width:100%;height:100%;object-fit:contain;display:block}   /* 12/4 陳靜：區域照片完整顯示，不裁切（整張縮進框裡） */
+.pk2 .pks1{position:relative}
+.pks1 .pkar{position:absolute;top:-2px;right:-17px;width:32px;height:32px;line-height:30px;text-align:center;background:#fff;border-radius:50%;color:var(--wine);font-weight:900;font-size:1.35em;z-index:2;animation:pkarm 1.2s ease-in-out infinite}
+@keyframes pkarm{0%,100%{transform:translateX(-2px)}50%{transform:translateX(3px)}}
+.zi{display:flex;align-items:center;padding:6px 12px;border-top:1px solid var(--line);min-height:48px}
+.zi>*+*{margin-left:10px}
+.zi .nm{flex:1;min-width:3em;font-weight:700}
+.zi .act2{font-size:.8em;font-weight:700;color:var(--ink2);white-space:nowrap}
+.zi .q{font-weight:800;color:var(--red);white-space:nowrap}
+.ztip{padding:4px 12px 8px 62px;font-size:.82em;color:var(--ink2)}
+.ipkh{font-weight:800}
+.pkc{background:var(--soft);border-radius:12px;padding:10px 12px}
+.pkc .bi{width:44px;height:44px}.pkc .bi.bis{width:34px;height:34px}
+.pkc .zph{height:110px}
+.pkc .zi{min-height:46px;padding:6px 10px}
+/* 拿料頁橫放：左邊「① 先拿」直排、右邊各區並排，一個畫面看完不用滑 */
+.pk.pk2{display:grid;grid-template-columns:auto minmax(0,1fr);grid-gap:18px;gap:18px;align-items:start}
+.pk.pk2>*+*{margin-top:0}
+.pk2 .pks1{border-right:1px solid var(--line);padding-right:18px}
+.pk2 .bowlrow{flex-direction:column}
+.pk2 .bw{margin:0 0 14px}
+.zg.zn1{grid-template-columns:minmax(0,1fr)}
+.zg.zn2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.zg.zn3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.zg.zn4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.zn4 .zi .nm{font-size:.92em}
+.bwn{max-width:6.5em;text-align:center;white-space:normal;line-height:1.25}
+/* 12/4：碗不分字母；合併碗把那幾樣框在一起 */
+.bwi{display:flex;align-items:center}.bwx{font-weight:800;font-size:1.05em;margin-left:6px}
+/* 12/4 陳靜：東西多的區，照片放左邊放大、清單放右邊 */
+.zc.zside{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);align-items:start}
+.zc.zside .zh2{grid-column:1/-1}
+.zc.zside .zph{height:auto!important;background:none;padding:4px 0 8px 8px}
+.zc.zside .zph img{height:auto;border-radius:8px}
+.zc.zside .zbody{min-width:0}
+.zgrp{margin:6px 8px 8px;border:1.5px solid var(--ink2);border-radius:10px;overflow:hidden}
+.zgh{display:flex;align-items:center;padding:6px 10px;background:var(--soft);font-weight:800;font-size:.88em}
+.zgh>*+*{margin-left:10px}
+.zgrp .zi{padding-left:14px}
+.zgrp .ztip{padding:4px 12px 2px;background:var(--soft)}
+/* 12/4 陳靜：拿料頁清單列縮矮，讓出高度給區域照片；照片可點放大 */
+.pickR .zi{padding:3px 12px;min-height:38px}
+.pickR .zh2{padding:6px 12px}
+.pickR .ztip{padding:0 12px 4px 62px}
+.pickR .zgh{padding:4px 10px}
+.pickR .zgrp{margin:4px 8px 6px}
+.pickR .zgrp .ztip{padding:2px 12px}
+.pickR .zgrp .zi{padding-left:14px}
+.zph{position:relative;cursor:zoom-in}
+.zphz{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.6);color:#fff;font-size:.72em;font-weight:700;padding:2px 8px;border-radius:999px;pointer-events:none}
+/* 下一頁按鈕放大：手背、指節也按得到 */
+#nav{padding:10px 12px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+#nav button{min-height:64px;font-size:1.12em}
+#nav #next{flex:2.2}
+@media (max-width:820px){
+  .row{grid-template-columns:minmax(0,1fr);gap:10px}
+  .rows.gal{grid-template-columns:minmax(0,1fr)!important}.rows.gal .rmedia{height:calc((100vh - 380px) / 2);min-height:200px}
+  .rarrow{grid-template-columns:minmax(0,1fr)}.rarrow .rag{display:none}.rab{justify-self:center}
+  .row.nomedia .rtext{grid-column:auto}
+  .pk.pk2{display:block}.pk.pk2>*+*{margin-top:14px}
+  .pk2 .pks1{border-right:none;padding-right:0}.pks1 .pkar{display:none}
+  .pk2 .bowlrow{flex-direction:row}.pk2 .bw{margin:0 18px 6px 0}
+  .zg.zn4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .zph{height:220px}
+}
+@media (max-width:520px){ .zg,.zg.zn2,.zg.zn3,.zg.zn4{grid-template-columns:minmax(0,1fr)!important} .zc.zside{display:block} }
+@media (max-width:820px){  .pg.cover .cols{grid-template-columns:minmax(0,1fr)}.pg.cover .mbox{height:calc(100vh - 640px);min-height:300px}}
+
+/* ===== 第 6 版新加的（2026-12-04 合併） ===== */
+/* 曾美玲：數字放大＋紅底線（用量、秒數、速度一眼看到） */
+.num{font-size:1.18em;font-weight:800;text-decoration:underline;text-decoration-color:var(--wine);text-decoration-thickness:3px;text-underline-offset:3px}
+/* 張薏／陳靜：影片下方字幕（一次一句），右邊同一句標黃；點右邊句子＝循環播那一段 */
+.mbox .ccbar{position:absolute;left:0;right:0;bottom:0;z-index:3;background:rgba(42,12,9,.86);color:#fff;padding:8px 14px 10px;font-weight:700;line-height:1.45;font-size:1.02em}
+.mbox .ccbar .ccp{float:right;font-size:.72em;color:var(--sun);margin-left:10px;font-weight:700}
+.mbox .ccbar .ccl{font-size:.75em;color:var(--sun);display:block;margin-bottom:2px}
+.side .ln.cc{cursor:pointer;border-radius:8px}
+.side .ln.cur .tx{background:var(--sun);border-radius:4px;box-shadow:0 0 0 3px var(--sun)}
+.side .ln.loop .tx{box-shadow:0 0 0 3px var(--wine);background:var(--sun40)}
+.cchint{font-size:.78em;color:var(--w70);margin:4px 0 0}
+.ccbar .tx,.ccbar .tx *{color:#fff!important;font-weight:700}.ccbar .num{color:var(--sun)!important;text-decoration-color:var(--sun)}
+html.embed #pmini{display:none!important}
+/* 陳靜：微波爐提醒（A 版面放在圖上） */
+.mbox .mwnote{position:absolute;left:10px;right:10px;bottom:10px;z-index:3;margin:0;background:var(--white)}
+/* 擋下一步（會議選項） */
+#nav #next.gated{background:var(--w18);color:var(--w70)}
+#nav #replay{flex:0 0 auto;display:none}
+#nav #replay.on{display:block}
+/* 計時（會議選項）：張薏「桌上計時器響了？」黃鈕；林晏綺 平板倒數 */
+.tm.desk{background:var(--sun);color:var(--wine);font-weight:800;animation:none}
+.deskt{background:var(--sun20);border:2px solid var(--sun);border-radius:12px;padding:10px 14px;font-weight:700}
+.bakeov .sheet{max-width:980px}
+.bakeov .bk{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start;margin:8px 0}
+.bakeov .bk video,.bakeov .bk img{width:100%;border-radius:12px;background:var(--cream);max-height:46vh;object-fit:contain}
+.bakeov .bkdone{display:block;width:100%;min-height:60px;margin-top:12px;border:none;border-radius:12px;background:var(--wine);color:var(--white);font-size:1.15em;font-weight:800}
+.bakeov .bkq{font-weight:800;color:var(--wine);margin:6px 0}
+@media (max-width:820px){.bakeov .bk{grid-template-columns:minmax(0,1fr)}}
+/* 陳靜：海報頁並排放大（A／B／C 版面也套用） */
+.galv{display:grid;gap:14px;align-items:start}
+.galv figure{margin:0;text-align:center;font-weight:700}
+.galv img{width:100%;height:calc(100vh - 330px);min-height:240px;object-fit:contain;background:var(--cream);border-radius:12px;cursor:zoom-in}
+@media (max-width:820px){.galv{grid-template-columns:minmax(0,1fr)!important}.galv img{height:auto;max-height:46vh}}
+/* 拿料頁照區域（陳靜版面＋許翊翔先拿容器＋張薏打勾）：區域之間的路線箭頭 */
+.zg6{display:flex;align-items:stretch;gap:0}
+.zg6>.zc{flex:1 1 0;min-width:0}
+.zarr{flex:0 0 34px;display:flex;align-items:center;justify-content:center;color:var(--wine);font-size:1.6em;font-weight:900}
+.zarr span{animation:pkarm 1.2s ease-in-out infinite;display:inline-block}
+.zi.chk6{cursor:pointer;width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left;font:inherit;color:inherit}
+.zi .cb{flex:0 0 auto;width:26px;height:26px;border:2.5px solid var(--w50);border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:var(--white)}
+.zi.got .cb{background:var(--sage);border-color:var(--sage)}
+.zi.got .cb:after{content:"✓"}
+.zi.got .nm,.zi.got .q{opacity:.45;text-decoration:line-through}
+.zi .lt{flex:0 0 auto}
+.zi .ord{flex:0 0 auto;font-weight:800;color:var(--wine)}
+.gotbar{font-weight:800;color:var(--wine)}
+@media (max-width:820px){.zg6{flex-direction:column}.zg6>.zc{flex:0 0 auto}.zarr{flex:0 0 26px}.zarr span{transform:rotate(90deg)}}
+/* 直放時 D 版面字幕整段在影片下 */
+</style>
+</head>
+<body>
+<!-- 2026-12-04 第 6 版（合併版）：以許翊翔（主廚）12/01 交的版本為底（他的改法全部保留），再收進張薏、陳靜、曾美玲、林晏綺、葉玉苓各人的特色。
+     經營者 12/4：保留 A 圖文並排、B 分鏡格、C 直排三種版面；會議上還沒決定的做法（計時、要不要擋下一步）做成控制列可切換。
+     上線版（recipe-proto-v6.html）不帶 window.__SNAP，用平板密碼即時讀門市後台；會議用離線檔才把 11/30 內容存在檔裡；第 5 版（git tag proto-v5-20261130）也沒動。 -->
+<div id="app"><div class="msg">讀取中…</div></div>
+<button type="button" id="pmini" data-act="showbar">原型控制列</button>
+<script>
+/* 食譜新版面原型（2026-11-24；專案推動「食譜簡化與新版面」第 2 階段）
+   資料：直接讀門市現行「小黑炭Oreo蛋糕」（申請單 API i18nGet，lang=zh，跟平板外語食譜同一條路、同一組平板密碼／通行證）。
+   文字、用量、圖片、影片一律用讀回來的原始內容；本頁只有「怎麼排」：PROTO 用原始步驟標題指定哪幾步併成一頁、哪些食材裝同一碗。
+   門市食譜後台沒有動。原始食譜的步驟標題如果改了，對不上的會列在「ⓘ 說明」裡。 */
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbz7JhcgUxC0fLMTc2sk6EcN_XwNyLSdPiWE-Z0pP7IeumMZ_IaPVp7PM8sEekS-jtwm/exec';
+  var BACK = 'https://diybc.azurewebsites.net';
+  var LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  /* 取料區：順序跟後台平板頁一樣（也是走動順序） */
+  var AREA_ORDER = ['5e1bd8a2-04b1-457a-8638-fef023c223f3', 'c1b9eaae-f1f0-4152-8392-d45507cbafa1', '5c1f4ecf-2b35-45aa-bc7d-a2cd7710b405',
+    'e796c6da-1b35-4a0a-8f9d-78e7619ad5ed', 'f7b9b79a-448f-44d1-8154-979dcaf68fed', '971ea9b5-095b-4fe8-a29e-fce186544e21', '796e6d72-bf7d-40eb-bbaf-fd678b64b871'];
+  /* 葉玉苓（12/4）：取料區只用 5 個品牌色 [底色, 字色, 外框] */
+  var AREA_STYLE = { '5e1bd8a2-04b1-457a-8638-fef023c223f3': ['#FDD35C', '#7D1D17', ''], '5c1f4ecf-2b35-45aa-bc7d-a2cd7710b405': ['#8D80AD', '#FFFFFF', ''],
+    'e796c6da-1b35-4a0a-8f9d-78e7619ad5ed': ['#72A276', '#FFFFFF', ''], 'c1b9eaae-f1f0-4152-8392-d45507cbafa1': ['#7D1D17', '#FFFFFF', ''],
+    'f7b9b79a-448f-44d1-8154-979dcaf68fed': ['#FCEAD6', '#7D1D17', 'rgba(125,29,23,.35)'], '971ea9b5-095b-4fe8-a29e-fce186544e21': ['#FFFFFF', '#7D1D17', '#7D1D17'] };
+  function paintArea(node, a) { var x = AREA_STYLE[a] || ['#FFFFFF', '#7D1D17', 'rgba(125,29,23,.5)']; node.style.background = x[0]; node.style.color = x[1]; if (x[2]) node.style.boxShadow = 'inset 0 0 0 1.5px ' + x[2]; return node; }
+  /* 經營者 12/4：保留 A 圖文並排、B 分鏡格、C 直排；D＝陳靜的逐列對照 */
+  var LAYOUTS = [['A', '圖文並排'], ['B', '分鏡格'], ['C', '直排'], ['D', '逐列對照']];
+  var IMG_OK = /^https:\/\/(diybcstorage\.blob\.core\.windows\.net|lh3\.googleusercontent\.com)\//;
+
+  /* ---- 怎麼排（只寫原始步驟標題與食材名稱；內容都從後台讀） ----
+     pick＝把這幾步的拿料併成一趟；bowls＝哪些食材裝同一碗（'品名|數量' 用來分辨同名的兩份）；steps＝這一頁由哪幾個原始步驟組成
+     2026-11-27 第 5 版（網址加 ?v=5）：pick／pickInline 可以寫 { t: 原始步驟標題, only: [品名…] }（只拿這幾樣）或 { t, skip: [品名…] }（這幾樣不拿），把一趟拆小；
+     bowls 的 into＝直接裝進某個器具（擠花袋、工作盆，不算容器）；tip＝裝碗的順序提醒（秤重的先、平匙的後） */
+  var PROTO_A = {
+    id: '8fb61bba-1139-425b-91c8-b54ef5eae96b',
+    cover: { video: '教學影片', confirm: '確認品項' }, spoon: '量匙怎麼舀',
+    dropped: { '影片重置說明': '這裡的影片播不出來會自動重試，不需要這一頁' },
+    stages: [
+      { no: '①', name: '夾心', pages: [
+        { pick: ['製作巧克力甘納許1', '巧克力甘納許入模1'], bowls: [
+          { items: ['克林姆', '巧克力', '動植鮮', '奶油'], use: '做甘納許：一起微波' },
+          { items: ['蘭姆酒'], use: '做甘納許：最後才加' }] },
+        { title: '做巧克力甘納許', steps: ['製作巧克力甘納許1', '製作巧克力甘納許2'] },
+        { title: '入模、冷凍', steps: ['巧克力甘納許入模1', '巧克力甘納許入模2'] }] },
+      { no: '②', name: '蛋糕體', pages: [
+        { pick: ['準備模具', '移動至攪拌區'], bowls: [
+          { items: ['植物油', '可可粉'], use: '做麵糊第 1 步' },
+          { items: ['蛋黃液', '牛奶'], use: '做麵糊第 2 步' },
+          { items: ['低筋麵粉', '泡打粉'], use: '做麵糊第 3 步（一起過篩）' },
+          { items: ['蛋白液'], use: '打發蛋白霜' },
+          { items: ['砂糖'], use: '打發蛋白霜：分兩次加' }] },
+        { title: '準備模具', steps: ['準備模具'] },
+        { title: '做麵糊', steps: ['製作麵糊1', '製作麵糊2'] },
+        { title: '到攪拌區・學用攪拌機', steps: ['移動至攪拌區', '攪拌機操作1', '攪拌機操作2', '攪拌機操作3'] },
+        { title: '打發蛋白霜', steps: ['製作蛋白霜麵糊1', '製作蛋白霜麵糊2'] },
+        { title: '拌入麵糊、入模', steps: ['製作蛋白霜麵糊3', '製作蛋白霜麵糊4', '麵糊入模'] },
+        { title: '烘烤、開始計時', steps: ['烘烤', '設定計時器和清洗器具'], timer: { min: 23, label: '烤箱', go: 'bake-test' } }] },
+      { no: '③', name: '等烤時', pages: [
+        /* 第 6 版（共識：張薏、林晏綺、陳靜）：自己人留在等烤時；裝飾物加購移到快完成、要裝飾之前 */
+        { title: '等蛋糕烤的時候，可以看看', steps: ['自己人募集中'], promo: true },
+        { pick: ['製作裝飾巧克力餅乾1', '製作巧克力甘納許3', '拿取裝飾鮮奶油'], bowls: [
+          { items: ['巧克力|10'], into: '擠花袋', use: '裝飾餅乾：直接裝進擠花袋' },
+          { items: ['奧利奧', '小Oreo', '眼珠糖粒'], use: '裝飾餅乾' },
+          { items: ['克林姆', '巧克力|20', '動植鮮'], use: '第二份甘納許：一起微波' },
+          { items: ['Oreo粉'], use: '調 Oreo 鮮奶油' }] },
+        { title: '裝飾巧克力餅乾', steps: ['製作裝飾巧克力餅乾1', '製作裝飾巧克力餅乾2'] },
+        { title: '做第二份甘納許', steps: ['製作巧克力甘納許3'] },
+        { title: '烤熟測試', steps: ['烤熟測試'], key: 'bake-test' },
+        { title: '調兩種鮮奶油', steps: ['拿取裝飾鮮奶油', '製作巧克力鮮奶油', '製作OREO鮮奶油'] },
+        { title: '鮮奶油裝袋', steps: ['鮮奶油裝袋1', '鮮奶油裝袋2', '鮮奶油裝袋3'] },
+        { title: '清洗、移到烘烤區', steps: ['清洗器具'] }] },
+      { no: '④', name: '組合・抹面', pages: [
+        { pick: ['脫模', '準備旋轉盤1'] },
+        { title: '脫模', steps: ['脫模'] },
+        { title: '夾餡', steps: ['夾餡'] },
+        { title: '擠鮮奶油', steps: ['準備旋轉盤1', '準備旋轉盤2'] },
+        { title: '抹面 ①', steps: ['抹面1-1', '抹面1-2'] },
+        { title: '抹面 ②', steps: ['抹面2-1', '抹面2-2', '抹面2-3'] }] },
+      { no: '⑤', name: '裝飾・包裝', pages: [
+        { title: '裝飾、裝盒', steps: ['取下器具', '裝飾'], pickInline: ['裝飾'], bowls: [{ items: ['Oreo粉'], use: '最後撒在表面' }] },
+        { title: '透明盒包裝（加購）', steps: ['六吋透明盒包裝'] }] }
+    ]
+  };
+
+
+  /* ---- 第 5 版（2026-11-27 經營者）：以第 3 版（影片合併）的做法為底，再加：
+     ① 刪掉開頭的教學影片頁；② 合併裝碗以平匙乾料優先，一個容器最多只有一樣要秤重、而且先秤，之後加進去的都是平匙的（秤錯不會整碗報廢）；
+     ③ 不固定「一頁拿料＋一頁步驟」：東西多的另開拿料頁，少的直接寫在那一步上面；④ 抹面維持 2 頁；⑤ 一趟最多 10 樣 ---- */
+  var MIX = ['植物油', '可可粉', '蛋黃液', '牛奶', '低筋麵粉', '泡打粉', '工作盆', '打蛋器', '篩網'];
+  var PROTO_V5 = {
+    id: '8fb61bba-1139-425b-91c8-b54ef5eae96b', v5: true,
+    cover: { confirm: '確認品項' }, spoon: '量匙怎麼舀',
+    dropped: { '影片重置說明': '這裡的影片播不出來會自動重試，不需要這一頁', '教學影片': '第 5 版刪掉開頭的教學影片' },
+    stages: [
+      { no: '①', name: '夾心', pages: [
+        { title: '拿夾心要用的', pick: ['製作巧克力甘納許1', '巧克力甘納許入模1'], bowls: [
+          { items: ['克林姆'], use: '做甘納許' },
+          /* 11/30 經營者：克林姆、巧克力都要秤 → 拆兩碗，守「一碗最多一樣秤重」。
+             12/01 許翊翔：巧克力、奶油例外裝同一碗（兩樣都要秤；之後本來就一起倒進克林姆微波，不用分開）。先秤巧克力，歸零再秤奶油（秤在洞洞牆前面，冰箱的材料拿回來秤） */
+          { items: ['巧克力|120', '奶油'], use: '做甘納許', tip: '先秤巧克力，把秤歸零，再秤奶油' },
+          { items: ['動植鮮|35'], use: '做甘納許' },
+          { items: ['蘭姆酒'], use: '最後才加（可以不加）' }] },
+        { title: '做巧克力甘納許', steps: ['製作巧克力甘納許1', '製作巧克力甘納許2'] },
+        { title: '入模、冷凍', steps: ['巧克力甘納許入模1', '巧克力甘納許入模2'] }] },
+      { no: '②', name: '蛋糕體', pages: [
+        { title: '拿做麵糊的材料', pick: [{ t: '準備模具', only: MIX }], bowls: [
+          { items: ['植物油', '可可粉'], into: '工作盆', use: '做麵糊第 1 步', tip: '工作盆先放上秤，再開始秤' },
+          { items: ['蛋黃液'], use: '做麵糊第 2 步' },
+          { items: ['牛奶'], use: '做麵糊第 2 步（跟蛋黃液分開秤）' },
+          { items: ['低筋麵粉', '泡打粉'], use: '做麵糊第 3 步（一起過篩）' }] },
+        { title: '做麵糊', steps: ['製作麵糊1', '製作麵糊2'] },
+        { title: '拿模具和打發材料、準備模具', steps: ['準備模具'], pickInline: [{ t: '準備模具', skip: MIX }, '移動至攪拌區'], bowls: [
+          /* 12/01 許翊翔：蛋白液直接秤進攪拌缸，再舀 3 平匙砂糖進同一缸（少拿 2 個碗；步驟「分兩次加砂糖」的寫法待主廚確認） */
+          { items: ['蛋白液', '砂糖'], into: '攪拌缸', use: '打發蛋白霜', tip: '先到攪拌區拿攪拌缸，放上秤再開始秤' }] },
+        { title: '到攪拌區・學用攪拌機', steps: ['移動至攪拌區', '攪拌機操作1', '攪拌機操作2', '攪拌機操作3'] },
+        { title: '打發蛋白霜', steps: ['製作蛋白霜麵糊1', '製作蛋白霜麵糊2'],
+          /* 12/01 許翊翔：原型改寫（__SNAP 原文不動）。只換這一步的編號動作；小教室、提醒照留 */
+          rewrite: { '製作蛋白霜麵糊1': { acts: ['用攪拌機以 8 速打至 1 分鐘停機'],
+            why: '因前面砂糖、蛋白液已倒入攪拌缸，因此文字改為「用攪拌機以 8 速打至 1 分鐘停機」',
+            was: '1. 蛋白液倒入攪拌缸　2. 用攪拌球以8速開始打，20秒時不停機倒入一半砂糖，30秒時不停機倒入剩下砂糖，先打至40秒停機' } } },
+        { title: '拌入麵糊、入模', steps: ['製作蛋白霜麵糊3', '製作蛋白霜麵糊4', '麵糊入模'] },
+        { title: '烘烤、開始計時', steps: ['烘烤', '設定計時器和清洗器具'], timer: { min: 23, label: '烤箱', go: 'bake-test' } }] },
+      { no: '③', name: '等烤時', pages: [
+        /* 第 6 版（共識：張薏、林晏綺、陳靜）：自己人留在等烤時；裝飾物加購移到快完成、要裝飾之前 */
+        { title: '等蛋糕烤的時候，可以看看', steps: ['自己人募集中'], promo: true },
+        { title: '拿裝飾餅乾要用的', pick: ['製作裝飾巧克力餅乾1'], bowls: [
+          { items: ['巧克力|10'], into: '擠花袋', use: '裝飾餅乾', tip: '擠花袋套在杯子裡，直接秤巧克力 10g' },
+          { items: ['奧利奧', '小Oreo', '眼珠糖粒'], use: '裝飾餅乾；做好的餅乾放回這個碗' }] },
+        { title: '裝飾巧克力餅乾', steps: ['製作裝飾巧克力餅乾1', '製作裝飾巧克力餅乾2'] },
+        { title: '拿甘納許和鮮奶油要用的', pick: ['製作巧克力甘納許3', '拿取裝飾鮮奶油'], bowls: [
+          { items: ['克林姆'], use: '第二份甘納許' },
+          { items: ['巧克力|20'], use: '第二份甘納許' },
+          { items: ['動植鮮|25'], use: '第二份甘納許' },
+          { items: ['Oreo粉|4.5'], use: '調 Oreo 鮮奶油' }] },
+        { title: '做第二份甘納許', steps: ['製作巧克力甘納許3'] },
+        { title: '烤熟測試', steps: ['烤熟測試'], key: 'bake-test' },
+        { title: '調兩種鮮奶油', steps: ['拿取裝飾鮮奶油', '製作巧克力鮮奶油', '製作OREO鮮奶油'] },
+        { title: '鮮奶油裝袋', steps: ['鮮奶油裝袋1', '鮮奶油裝袋2', '鮮奶油裝袋3'] },
+        { title: '清洗、移到烘烤區', steps: ['清洗器具'] }] },
+      { no: '④', name: '組合・抹面', pages: [
+        { title: '拿器具、脫模', steps: ['脫模'], pickInline: ['脫模', '準備旋轉盤1', '裝飾'], bowls: [
+          { items: ['Oreo粉|1'], use: '最後撒在表面（跟拌鮮奶油的分開裝）' }] },
+        { title: '夾餡', steps: ['夾餡'] },
+        { title: '擠鮮奶油', steps: ['準備旋轉盤1', '準備旋轉盤2'] },
+        { title: '抹面 ①', steps: ['抹面1-1', '抹面1-2'] },
+        { title: '抹面 ②', steps: ['抹面2-1', '抹面2-2', '抹面2-3'] }] },
+      { no: '⑤', name: '裝飾・包裝', pages: [
+        { title: '快完成了！要不要再加點裝飾？', steps: ['裝飾物加購'], promo: true },
+        { title: '裝飾、裝盒', steps: ['取下器具', '裝飾'] },
+        { title: '透明盒包裝（加購）', steps: ['六吋透明盒包裝'] }] }
+    ]
+  };
+  /* ---- 12/01 許翊翔 的改法清單（控制列「📝 我的改法」打開）：每條寫 原本規則 → 我的改法 → 理由 → 客人能省掉什麼；
+     第 5 版（11/30）的數字是改之前的這份檔案算出來的，我的版本的數字由程式即時算 ---- */
+  var V5_BASE = { at: '2026-11-30', pages: 27, trips: 6, max: 10, cont: 16 };
+  var CHANGES = [
+    { t: '蛋白液＋砂糖直接裝進攪拌缸', pg: '拿模具和打發材料、準備模具',
+      was: '蛋白液、砂糖各裝一個彩色塑膠碗。',
+      now: '先到攪拌區拿攪拌缸，放上秤先秤蛋白液 100g，再舀砂糖 3 平匙，兩樣都在攪拌缸裡。',
+      why: '攪拌缸本來就要用，直接當容器；仍守「一個容器只有一樣要秤、而且先秤」。',
+      save: '少拿、少洗 2 個碗；到攪拌區不用再把蛋白液倒進缸裡。' },
+    { t: '打發蛋白霜的文字改寫（原型改寫，後台原文沒動）', pg: '打發蛋白霜',
+      was: '1. 蛋白液倒入攪拌缸　2. 用攪拌球以 8 速開始打，20 秒倒一半砂糖、30 秒倒剩下砂糖，先打至 40 秒停機。',
+      now: '1. 用攪拌機以 8 速打至 1 分鐘停機；下面加註解說明為什麼改。',
+      why: '前面砂糖、蛋白液已經倒進攪拌缸，原文的倒糖動作做不到。',
+      save: '打發途中不用盯秒數、分兩次倒糖；看的字從兩點變一點。' },
+    { t: '步驟頁「這一步先拿」改成碗卡片', pg: '拿模具和打發材料、準備模具／拿器具、脫模',
+      was: '一行字列出容器和材料，取料區只標第一樣的。',
+      now: '跟拿料頁一樣的卡片：①② 順序、先秤／再舀、用量、每樣自己的取料區；器具清單放在卡片旁邊並排。',
+      why: '一眼看懂先裝什麼、去哪一區拿；並排不會把步驟圖擠到畫面外。',
+      save: '不用讀長句找區域，不會走錯區（例：砂糖在洞洞牆區，不會被誤標成冰箱區）。' },
+    { t: '容器照取料區排，同一區擺一起', pg: '所有拿料頁',
+      was: '照後台食材順序排，冰箱區、洞洞牆區穿插。',
+      now: '照走動順序排（洞洞牆區 → 冰箱區 …），同一區的擺一起，A、B、C 重新編。',
+      why: '客人照字母一路拿下去不回頭。',
+      save: '少在兩區之間來回走。' },
+    { t: '跨兩區的碗排在同一區最後', pg: '拿夾心要用的',
+      was: '跨區的碗照第一樣的區排，同一區裡照原順序。',
+      now: '同一區裡只裝本區的碗先秤，跨到下一區的那碗排最後：A 蘭姆酒 → B 巧克力，從冰箱拿回奶油後再秤進 B → C 克林姆 → D 動植鮮。',
+      why: '秤在洞洞牆前面：洞洞牆的材料先秤完，冰箱拿回來的材料再照順序接著秤；B 碗剛好接在兩段中間。',
+      save: '照字母秤下去就是先秤洞洞牆的、再秤冰箱拿回來的，不用跳著秤。' },
+    { t: '拿料頁最上面加「① 先拿容器 ② 再照 A→D 裝」', pg: '所有拿料頁',
+      was: '只寫每樣材料裝哪種碗，沒叫客人先拿碗。',
+      now: '最上面列出容器和數量、標出放在哪裡（碗在洞洞牆正面），再照字母順序裝。',
+      why: '碗和洞洞牆的材料都在洞洞牆正面，一次拿齊最快。',
+      save: '不用裝一樣、回去拿一個碗；冰箱區的材料帶著空碗一趟裝完。' },
+    { t: '空碗也算進「先拿容器」', pg: '拿器具、脫模',
+      was: '裝材料的碗寫在「先拿」，後面步驟要用的空碗寫在器具清單，分兩處。',
+      now: '空碗一起算：彩色塑膠碗 ×2（另 1 個空碗留著後面用），器具清單不再重複列。',
+      why: '同一種碗分兩處寫，客人搞不清楚總共要拿幾個。',
+      save: '少看一次清單，也不用為了空碗再走回洞洞牆。' },
+    { t: '工作盆、擠花袋也列進「先拿容器」', pg: '拿做麵糊的材料／拿裝飾餅乾要用的',
+      was: '只有碗列在「先拿」；直接裝材料的工作盆、擠花袋放在器具清單。',
+      now: '工作盆（洞洞牆下方或蛋櫃區）、擠花袋（模具區）列進「先拿容器」並標區域，照走動順序排，器具清單不重複列。',
+      why: '工作盆是第一個要裝的（A），放在器具清單最後面，客人容易最後才拿。',
+      save: '開始秤之前容器就拿齊，不會秤到一半回頭拿工作盆。' },
+    { t: '巧克力＋奶油裝同一碗（例外：一碗兩樣都要秤）', pg: '拿夾心要用的',
+      was: '一碗最多一樣要秤重（11/30 經營者），巧克力、奶油各一碗。',
+      now: '巧克力 120g、奶油 30g 裝同一碗；提醒「先秤巧克力，把秤歸零，再秤奶油」。',
+      why: '下一步本來就要把巧克力、奶油一起倒進克林姆微波；而且兩樣同樣是固體食材，如有誤差較方便調整份量。',
+      save: '少拿、少洗 1 個碗，倒進克林姆時少倒一次。' },
+    { t: '所有器具都標上取料區', pg: '拿模具和打發材料、準備模具／拿器具、脫模',
+      was: '拿料頁的器具有標區域，步驟頁上方「這一步先拿」的器具只有品名和數量。',
+      now: '步驟頁上方的器具也用拿料頁同一種列：品名、數量、區域標籤（洞洞牆區、模具區、烘烤區…），照走動順序排。',
+      why: '計時器、大矽膠模、烤盤、旋轉盤這些分在不同區，沒寫區域客人要自己找。',
+      save: '不用到處找器具放在哪一區。' }
+  ];
+
+  var V5 = true, PROTO = V5 ? PROTO_V5 : PROTO_A;   /* 第 6 版沿用第 5 版的排頁設定（＝許翊翔主廚 12/01 改過的那份） */
+  if (V5) document.title = '小黑炭Oreo蛋糕 第 6 版（合併版）';
+  var S = { data: null, at: '', M: null, i: 0, layout: 'A', pick: 'zone', bar: true, got: {}, timer: null, cand: '', mc: null,
+    gate: 'none', tmode: 'desk', baked: false, embed: false, seen: {}, scrolled: {}, tp: -1, back: -1 };
+  /* ---- 第 6 版：會議還沒決定的做法做成選項（控制列切換）。網址 ?layout=&pick=&gate=&timer=&p=&embed=1 或 window.__V6OPT 也可以指定；
+     有指定時不記在這台平板上（會議示範頁一次嵌好幾個畫面，才不會互相干擾） ---- */
+  var Q = {}; each(location.search.replace(/^\?/, '').split('&'), function (kv) { if (!kv) return; var k = kv.indexOf('='); try { Q[decodeURIComponent(k < 0 ? kv : kv.slice(0, k))] = k < 0 ? '1' : decodeURIComponent(kv.slice(k + 1)); } catch (e) { } });
+  var OPT6 = window.__V6OPT || {}, PIN = false;
+  each(['layout', 'pick', 'gate', 'timer', 'p', 'embed'], function (k) { if (Q[k] != null || OPT6[k] != null) PIN = true; });
+  function opt(k, def, ok) { var v = Q[k] != null ? Q[k] : OPT6[k] != null ? String(OPT6[k]) : (PIN ? null : lsGet('rp6:' + k)); return ok.indexOf(v) >= 0 ? v : def; }
+  function save6(k, v) { if (!PIN) lsSet('rp6:' + k, v); }
+  /* 張薏（12/4）逐支看影片標的字幕秒數：key＝後台步驟標題，值＝每一句從第幾秒開始（null＝影片沒拍這句，不能點）。約略到 0.5 秒，要實看校正 */
+  var CC_STEP = {"製作麵糊2": [0, 8], "製作蛋白霜麵糊4": [0, 2.5], "製作裝飾巧克力餅乾1": [0, 5.5], "製作裝飾巧克力餅乾2": [0, 18], "鮮奶油裝袋1": [0, 3], "鮮奶油裝袋2": [0, 8], "鮮奶油裝袋3": [0, 3], "脫模": [null, 0, 7.5], "夾餡": [0, 6, 10.5, 14.5], "準備旋轉盤2": [0, 11.5], "裝飾": [0, 8.5, null, null], "六吋透明盒包裝": [0, 11, 19, 27, 35, 43]};
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function btn(cls, txt, act, v) { var b = el('button', cls, txt); b.type = 'button'; if (act) b.setAttribute('data-act', act); if (v != null) b.setAttribute('data-v', v); return b; }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 空間滿只是下次重讀 */ } }
+  function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { } }
+  function abs(u) { u = String(u || ''); return /^https?:/i.test(u) ? u : u ? BACK + (u.charAt(0) === '/' ? '' : '/') + u : ''; }
+  function qtyTxt(q, u) { q = String(q == null ? '' : q); u = String(u || ''); return /\d/.test(u) ? u + ' × ' + q : (q + (u ? ' ' + u : '')); }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function mmss(s) { return pad2(Math.floor(s / 60)) + ':' + pad2(s % 60); }
+  function nowTxt() { var d = new Date(); return pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function each(list, fn) { for (var i = 0; i < list.length; i++) fn(list[i], i); }
+
+  /* ================= 讀資料（跟平板外語食譜同一套：先問伺服器快照，沒有就問 Google；帶平板密碼或通行證） ================= */
+  document.addEventListener('input', function (e) { if (e.target && e.target.id === 'agPwd') S.cand = e.target.value.trim(); }, true);
+  document.addEventListener('keydown', function (e) { if (e.target && e.target.id === 'agPwd') S.cand = e.target.value.trim(); }, true);
+  function tpw() { return lsGet('tr:tpw') || (window.__dashAuth && window.__dashAuth.token ? window.__dashAuth.token('tablet_i18n') : '') || ''; }
+  function post(body, ms) {
+    var n = 0;
+    var go = function () {
+      n++;
+      var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, ms || 60000) : 0;
+      return fetch(API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { return r.text(); })
+        .then(function (t) { clearTimeout(tm); var j; try { j = JSON.parse(t); } catch (e) { throw { retry: 1, msg: '系統回應看不懂' }; } if (!j || j.act !== body.action) throw { retry: 1, msg: '系統忙碌' }; return j; },
+          function () { clearTimeout(tm); throw { retry: 1, msg: '連線失敗或太久沒有回應' }; })
+        .catch(function (e) { if (e && e.retry && n < 3) return new Promise(function (r) { setTimeout(r, 1500 * n); }).then(go); throw e; });
+    };
+    return go();
+  }
+  function askPw(msg) {
+    return new Promise(function (res) {
+      var d = el('div', 'dlg'), box = el('div', 'box'), inp = el('input'), ok = btn('', '確定');
+      var h = el('div', '', '🔐 平板外語食譜'); h.style.cssText = 'font-weight:800;font-size:17px';
+      var m = el('div', '', msg); m.style.cssText = 'font-size:13px;color:#6f4e45;margin-top:4px';
+      inp.type = 'password'; inp.setAttribute('autocomplete', 'new-password');
+      box.appendChild(h); box.appendChild(m); box.appendChild(inp); box.appendChild(ok); d.appendChild(box); document.body.appendChild(d);
+      setTimeout(function () { inp.value = ''; inp.focus(); }, 60);
+      var done = function () { var v = inp.value.trim(); if (!v) return; d.parentNode.removeChild(d); lsSet('tr:tpw', v); res(v); };
+      ok.onclick = done; inp.onkeydown = function (e) { if (e.key === 'Enter') done(); };
+    });
+  }
+  function viaSnap(b) {
+    if (!window.fetch) return Promise.reject({ fallback: 1 });
+    var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+    return fetch('/api/i18n/get', { method: 'POST', body: JSON.stringify(b), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.text(); })
+      .then(function (t) {
+        clearTimeout(tm); var j = null; try { j = JSON.parse(t); } catch (e) { }
+        if (j && j.ok && j.act === b.action && j.data) return j;
+        if (j && j.code === 'auth') { var e2 = new Error(j.msg); e2.code = 'auth'; throw e2; }
+        throw { fallback: 1 };
+      }, function () { clearTimeout(tm); throw { fallback: 1 }; });
+  }
+  function call(body, ms) {
+    var gas = function (b) { return post(b, ms).then(function (j) { if (!j.ok && j.code === 'auth') { var e = new Error(j.msg); e.code = 'auth'; throw e; } return j; }); };
+    var run = function () { var b = {}; for (var k in body) b[k] = body[k]; b.tpw = tpw(); return viaSnap(b).catch(function (e) { if (e && e.code === 'auth') throw e; return gas(b); }); };
+    return (tpw() ? run() : askPw('請輸入平板密碼（輸入一次，這台會記住）').then(run)).catch(function (e) {
+      if (e && e.code === 'auth') return askPw('平板密碼不對或已更換，請重新輸入').then(run);
+      throw e;
+    });
+  }
+  function showMsg(t, retry) {
+    var a = $('app'); a.innerHTML = ''; var m = el('div', 'msg'); m.appendChild(el('div', '', t));
+    if (retry) m.appendChild(btn('', '再試一次', 'reload'));
+    a.appendChild(m);
+  }
+  function load(force) {
+    if (window.__SNAP) { S.at = '2026-11-30 存在檔案裡的內容'; ready(window.__SNAP); return; }
+    var c = force ? null : lsGet('rp:data'), o = null;
+    if (c) { try { o = JSON.parse(c); } catch (e) { o = null; } }
+    if (o && o.id === PROTO.id && o.data && o.data.slides && Date.now() - o.ts < 12 * 3600e3) { S.at = o.at; ready(o.data); return; }
+    showMsg('讀取食譜中…');
+    var p = (LOCAL && /[?&]mock=1/.test(location.search))   /* 本機測試：讀同資料夾的 proto-mock.json（不進版控） */
+      ? fetch('proto-mock.json').then(function (r) { return r.json(); })
+      : call({ action: 'i18nGet', id: PROTO.id, lang: 'zh' }, 90000);
+    p.then(function (j) {
+      if (!j || !j.ok || !j.data || !j.data.slides) throw new Error((j && j.msg) || '讀取失敗');
+      S.at = nowTxt(); lsSet('rp:data', JSON.stringify({ id: PROTO.id, ts: Date.now(), at: S.at, data: j.data })); ready(j.data);
+    }).catch(function (e) { showMsg('讀不到食譜：' + ((e && (e.message || e.msg)) || e), true); });
+  }
+
+  /* ================= 把後台的內文拆成一行一行（保留顏色、粗體、放大；只取文字，不直接放進頁面） ================= */
+  function color(v) {
+    v = String(v || '').trim().toLowerCase();
+    if (!/^(#[0-9a-f]{3,8}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)|[a-z]+)$/.test(v)) return '';
+    if (/^(#000|#000000|black|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/.test(v)) return '';
+    return v;
+  }
+  function linearize(html) {
+    var doc = new DOMParser().parseFromString('<div id="r">' + String(html || '') + '</div>', 'text/html');
+    var root = doc.getElementById('r'), out = [], cur = [];
+    function nl() {
+      var has = false; each(cur, function (r) { if (r.t.replace(/[\s ]/g, '')) has = true; });
+      if (has) out.push({ runs: cur }); cur = [];
+    }
+    function walk(n, st) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) { var t = c.nodeValue.replace(/[\r\n\t]+/g, ' '); if (t) cur.push({ t: t, c: st.c, b: st.b, u: st.u, s: st.s }); continue; }
+        if (c.nodeType !== 1) continue;
+        var tag = c.tagName;
+        if (tag === 'BR') { nl(); continue; }
+        if (tag === 'IMG') { nl(); var src = c.getAttribute('src') || ''; if (IMG_OK.test(src)) out.push({ img: src }); continue; }
+        if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|VIDEO|AUDIO|LINK|META)$/.test(tag)) continue;
+        var s2 = { c: st.c, b: st.b, u: st.u, s: st.s }, sty = c.style || {};
+        if (tag === 'FONT' && c.getAttribute('color')) s2.c = color(c.getAttribute('color'));
+        if (sty.color) s2.c = color(sty.color);
+        if (tag === 'B' || tag === 'STRONG' || /^(bold|bolder|[6-9]00)$/.test(sty.fontWeight || '')) s2.b = 1;
+        if (tag === 'U' || /underline/.test((sty.textDecoration || '') + (sty.textDecorationLine || ''))) s2.u = 1;
+        var m = /^([\d.]+)em$/.exec(sty.fontSize || ''); if (m) s2.s = st.s * Number(m[1]);
+        var block = /^(P|DIV|LI|UL|OL|H[1-6]|TABLE|TR|BLOCKQUOTE)$/.test(tag);
+        if (block) nl();
+        walk(c, s2);
+        if (block) nl();
+      }
+    }
+    walk(root, { c: '', b: 0, u: 0, s: 1 });
+    nl();
+    return out;
+  }
+  function cutFront(runs, n) {   /* 從這一行最前面拿掉 n 個字（拿掉原本的「1. 」） */
+    var out = [];
+    each(runs, function (r) {
+      if (n <= 0) { out.push(r); return; }
+      if (r.t.length <= n) { n -= r.t.length; return; }
+      out.push({ t: r.t.slice(n), c: r.c, b: r.b, u: r.u, s: r.s }); n = 0;
+    });
+    return out;
+  }
+  /* 一個原始步驟 → 一格：影片或圖 ＋ 幾行字 */
+  function parseStep(st) {
+    var g = { title: st.t, video: st.video || '', img: st.img || '', lines: [], imgs: [], tips: [], hint: false }, tmp = [], hasNum = false;
+    each(linearize(st.h), function (ln) {
+      if (ln.img) { g.imgs.push(ln.img); return; }
+      var full = ln.runs.map(function (r) { return r.t; }).join(''), text = full.replace(/[\s ]+/g, ' ').trim();
+      if (!text) return;
+      if (/請往下一頁|教學結束，可以開始|請接著後面步驟|左滑開始製作/.test(text)) return;   /* 翻頁提示：新版面不需要 */
+      var runs = ln.runs, num = false, m = /^[\s ]*\d{1,2}[\s ]*[\.．](?!\d)[\s ]*/.exec(full);
+      if (m) { runs = cutFront(runs, m[0].length); num = true; text = full.slice(m[0].length).replace(/[\s ]+/g, ' ').trim(); }
+      if (/^請看完影片示範[，,]?\s*再進行動作$/.test(text)) { g.hint = true; return; }
+      if (/^※/.test(text)) { g.tips.push(runs); return; }
+      var kind = num ? 'act' : 'plain';
+      if (/^[*＊]/.test(text) || /^影片為示範/.test(text)) kind = 'note';
+      var dm = /^-{3,}\s*(.+?)\s*-{3,}$/.exec(text);
+      if (dm) { kind = 'note'; runs = [{ t: dm[1], c: '', b: 0, u: 0, s: 1 }]; }
+      if (num) hasNum = true;
+      tmp.push({ kind: kind, runs: runs });
+    });
+    var seenAct = false;
+    each(tmp, function (l) {
+      if (l.kind === 'plain') l.kind = hasNum ? (seenAct ? 'sub' : 'lead') : (seenAct ? 'sub' : 'act');
+      if (l.kind === 'act') seenAct = true;
+      g.lines.push(l);
+    });
+    if (!g.video && !g.img && g.imgs.length) g.img = g.imgs.shift();   /* 只有內文圖的（宣傳頁）→ 當這一格的圖 */
+    return g;
+  }
+
+  /* 12/01 許翊翔：原型改寫——後台原文（__SNAP）不動，只在畫面上把這一步的編號動作換成 rw.acts，
+     下面加一行紫色註解說明為什麼改；改前→改後同時列在「ⓘ 說明」。小教室、提醒、圖照留 */
+  var REWRITES = [];
+  function rewriteStep(g, rw, t) {
+    var keep = g.lines.filter(function (l) { return l.kind !== 'act' && l.kind !== 'sub' && l.kind !== 'lead'; });
+    var acts = (rw.acts || []).map(function (s) { return { kind: 'act', runs: [{ t: s, c: '', b: 0, u: 0, s: 0 }] }; });
+    g.lines = acts.concat(keep);
+    if (rw.why) g.lines.push({ kind: 'rw', runs: [{ t: '註：' + rw.why + '（主廚 12/01 改寫；門市後台原文還沒改）', c: '', b: 0, u: 0, s: 0 }] });
+    REWRITES.push({ t: t, was: rw.was || '', now: (rw.acts || []).join('　'), why: rw.why || '' });
+  }
+  /* ================= 照 PROTO 重新組頁 ================= */
+  function build(data) {
+    REWRITES = [];
+    var steps = {}, order = [], pend = null, miss = [], used = {};
+    each(data.slides, function (s) {
+      if (s.ings && s.ings.length) { pend = s; return; }
+      var e = { t: s.t, h: s.h || '', video: s.video || '', img: s.img || '', ings: pend ? pend.ings : [] };
+      pend = null; if (!steps[e.t]) steps[e.t] = e; order.push(e);
+    });
+    function take(t) { var e = steps[t]; if (!e) { miss.push(t); return null; } return e; }
+    function picks(titles, defs) {   /* 把幾步的拿料併起來，照 defs 分碗 */
+      var all = [], bowls = [], tools = [];
+      each(titles, function (t0) {
+        var t = typeof t0 === 'string' ? t0 : t0.t, only = t0.only || null, skip = t0.skip || null, e = take(t);
+        if (e) each(e.ings, function (g) {
+          if (only && only.indexOf(g.n) < 0) return; if (skip && skip.indexOf(g.n) >= 0) return;
+          all.push({ n: g.n, q: g.q, u: g.u, c: g.c || '', a: g.a || '', bowl: '' });
+        });
+      });
+      var L = 'ABCDEFGHIJKLMN', k = 0;
+      function mk(items, d) {
+        var c2 = false; each(items, function (it) { if (it.c === 'container2') c2 = true; });
+        if (V5 && items.length > 1) {   /* 11/30 經營者：同一碗先秤重，再舀平匙或放整包（穩定排序，其餘照原順序） */
+          var wt = function (it) { return /^(g|ml|克|公克)$/i.test(String(it.u || '')) ? 0 : 1; };
+          items = items.map(function (it, j) { return [it, j]; }).sort(function (x, y) { return wt(x[0]) - wt(y[0]) || x[1] - y[1]; }).map(function (x) { return x[0]; });
+        }
+        var b = { letter: L.charAt(k++), kind: d && d.into ? (d.into === '擠花袋' ? 'bag' : 'into') : (c2 ? 'c2' : 'c1'), name: d && d.into ? d.into : (c2 ? '白色瓷碗' : '彩色塑膠碗'), use: (d && d.use) || '', tip: (d && d.tip) || '', items: items };
+        each(items, function (it, j) { it.bowl = b.letter; it.mg = items.length > 1; it.ord = j + 1; }); bowls.push(b);
+      }
+      each(defs || [], function (d) {
+        var items = [];
+        each(d.items, function (key) {
+          var p = key.split('|'), hit = null;
+          each(all, function (it) { if (!hit && !it.bowl && !it._t && it.n === p[0] && (p[1] == null || String(it.q) === p[1])) hit = it; });
+          if (hit) { hit._t = 1; items.push(hit); } else miss.push('食材 ' + key);
+        });
+        if (items.length) mk(items, d);
+      });
+      each(all, function (it) { if (it._t) return; if (it.c) mk([it], null); else tools.push(it); });
+      if (V5 && bowls.length > 1) {   /* 12/01 許翊翔：容器照取料區（走動順序）排，同一區的擺一起，不要冰箱區中間穿插洞洞牆區；
+                                         一碗裝好幾樣、分在不同區的，看第一樣（先秤的那樣）在哪一區；同一區裡照原順序。排完重新編 A、B、C */
+        var ao = function (a) { var n = AREA_ORDER.indexOf(a); return n < 0 ? 99 : n; };
+        /* 12/01 許翊翔：一碗跨兩區的（例：巧克力在洞洞牆、奶油在冰箱）排在同一區最後——這一區只裝在這區的先秤完，
+           最後秤跨區那碗的第一樣；下一區拿回來的材料（秤在洞洞牆前面）再接著秤進它，然後裝下一區的。比法：先看第一樣的區，再看最後一樣的區 */
+        var lastA = function (b) { return b.items[b.items.length - 1].a; };
+        bowls = bowls.map(function (b, j) { return [b, j]; }).sort(function (x, y) { return ao(x[0].items[0].a) - ao(y[0].items[0].a) || ao(lastA(x[0])) - ao(lastA(y[0])) || x[1] - y[1]; }).map(function (x) { return x[0]; });
+        each(bowls, function (b, j) { b.letter = L.charAt(j); each(b.items, function (it) { it.bowl = b.letter; }); });
+      }
+      tools.sort(function (x, y) { var a = AREA_ORDER.indexOf(x.a), b = AREA_ORDER.indexOf(y.a); return (a < 0 ? 99 : a) - (b < 0 ? 99 : b); });
+      return { bowls: bowls, tools: tools, all: all };
+    }
+    var pages = [{ kind: 'cover', stage: -1, title: data.name || '' }], stages = [], keys = {};
+    each(PROTO.stages, function (sg, si) {
+      var first = pages.length;
+      each(sg.pages, function (pd) {
+        var pg = { stage: si, title: pd.title || '', ptitle: !!(pd.pick && pd.title), kind: pd.pick ? 'pick' : 'steps', promo: !!pd.promo, timer: pd.timer || null };
+        if (pd.pick) { var r = picks(pd.pick, pd.bowls); pg.bowls = r.bowls; pg.tools = r.tools; pg.all = r.all; }
+        else {
+          pg.groups = [];
+          each(pd.steps, function (t) { var e = take(t); if (e) { used[t] = 1; var g0 = parseStep(e); if (pd.rewrite && pd.rewrite[t]) rewriteStep(g0, pd.rewrite[t], t); pg.groups.push(g0); } });
+          if (pd.pickInline) { var r2 = picks(pd.pickInline, pd.bowls); pg.inline = r2; }
+          if (!pg.groups.length) return;
+        }
+        if (pd.key) { keys[pd.key] = pages.length; pg.key = pd.key; }
+        pages.push(pg);
+      });
+      stages.push({ no: sg.no, name: sg.name, first: first, last: pages.length - 1 });
+    });
+    pages.push({ kind: 'done', stage: stages.length, title: '完成' });
+    var cv = PROTO.cover || {}, M = { pages: pages, stages: stages, keys: keys, miss: miss };
+    M.intro = steps[cv.video] || null; M.confirm = steps[cv.confirm] ? parseStep(steps[cv.confirm]) : null; M.spoon = steps[PROTO.spoon] ? parseStep(steps[PROTO.spoon]) : null;
+    if (M.intro) used[cv.video] = 1; if (M.confirm) used[cv.confirm] = 1; if (M.spoon) used[PROTO.spoon] = 1;
+    M.unused = order.filter(function (e) { return !used[e.t]; }).map(function (e) { return e.t; });
+    /* 數字：原始 vs 這裡 */
+    var oTrips = 0, oCont = 0, nTrips = 0, nCont = 0, maxN = 0, oMax = 0;
+    each(data.slides, function (s) { if (s.ings && s.ings.length) { oTrips++; oMax = Math.max(oMax, s.ings.length); each(s.ings, function (g) { if (g.c) oCont++; }); } });
+    each(pages, function (p) { var r = p.kind === 'pick' ? p : p.inline; if (!r) return; nTrips++; maxN = Math.max(maxN, r.all.length); each(r.bowls, function (b) { if (b.kind !== 'bag' && b.kind !== 'into') nCont++; }); });
+    M.stats = { oPages: data.slides.length, nPages: pages.length - 1, oTrips: oTrips, nTrips: nTrips, oCont: oCont, nCont: nCont, oMax: oMax, maxN: maxN };
+    return M;
+  }
+
+  /* ================= 畫面骨架 ================= */
+  function shell() {
+    var a = $('app'); a.innerHTML = '';
+    var bar = el('div'); bar.id = 'pbar'; a.appendChild(bar);
+    var h = el('div'); h.id = 'hdr'; var st = el('div', 'stages'); st.id = 'stages'; h.appendChild(st);
+    var tm = btn('tm', '', 'tgo'); tm.id = 'tm'; tm.style.display = 'none'; h.appendChild(tm); a.appendChild(h);
+    var pr = el('div'); pr.id = 'prog'; var pi = el('i'); pi.id = 'progI'; pr.appendChild(pi); a.appendChild(pr);
+    var m = el('div'); m.id = 'main'; a.appendChild(m);
+    var nav = el('div'); nav.id = 'nav';
+    var p = btn('', '◀ 上一步', 'prev'); p.id = 'prev'; var l = btn('', '☰ 步驟清單', 'list'); l.id = 'listBtn'; var n = btn('', '下一步 ▶', 'next'); n.id = 'next';
+    var rp = btn('', '↻ 再看一次', 'replay'); rp.id = 'replay';   /* 曾美玲：看完影片才出現 */
+    nav.appendChild(p); nav.appendChild(l); nav.appendChild(rp); nav.appendChild(n); a.appendChild(nav);
+  }
+  function renderBar() {
+    var b = $('pbar'); b.innerHTML = ''; b.style.display = S.bar ? '' : 'none'; $('pmini').style.display = S.bar ? 'none' : 'block';
+    if (S.embed) { b.style.display = 'none'; $('pmini').style.display = 'none'; }
+    b.appendChild(el('span', 'tag', '第 6 版（合併版）'));
+    b.appendChild(el('span', '', '版面'));
+    var sg = el('span', 'seg'); each(LAYOUTS, function (l) { sg.appendChild(btn(S.layout === l[0] ? 'on' : '', l[0] + ' ' + l[1], 'lay', l[0])); }); b.appendChild(sg);
+    b.appendChild(el('span', '', '拿料頁'));
+    var s2 = el('span', 'seg'); s2.appendChild(btn(S.pick === 'zone' ? 'on' : '', '照區域', 'pk', 'zone')); s2.appendChild(btn(S.pick === 'bowl' ? 'on' : '', '照碗', 'pk', 'bowl')); b.appendChild(s2);
+    /* 會議要決定的兩件事 */
+    b.appendChild(el('span', '', '計時'));
+    var s3 = el('span', 'seg'); s3.appendChild(btn(S.tmode === 'desk' ? 'on' : '', '桌上計時器', 'tmode', 'desk')); s3.appendChild(btn(S.tmode === 'tablet' ? 'on' : '', '平板倒數', 'tmode', 'tablet')); b.appendChild(s3);
+    b.appendChild(el('span', '', '下一步'));
+    var s4 = el('span', 'seg'); each([['none', '不擋'], ['video', '看完影片'], ['scroll', '滑到底']], function (x) { s4.appendChild(btn(S.gate === x[0] ? 'on' : '', x[1], 'gate', x[0])); }); b.appendChild(s4);
+    b.appendChild(el('span', 'sp'));
+    var t = S.M.stats; b.appendChild(el('span', 'cnt', '原始 ' + t.oPages + ' 頁 → 這裡 ' + t.nPages + ' 頁'));
+    b.appendChild(btn('lk mine', '📝 合併了什麼', 'mine'));
+    b.appendChild(btn('lk', 'ⓘ 說明', 'info')); b.appendChild(btn('lk', '收起', 'hidebar'));
+  }
+  function renderHdr() {
+    var pg = S.M.pages[S.i], box = $('stages'), on = null; box.innerHTML = '';
+    each(S.M.stages, function (sg, si) {
+      var b = btn('st' + (si < pg.stage ? ' done' : si === pg.stage ? ' on' : ''), null, 'stage', si);
+      b.appendChild(el('span', '', sg.no + ' ' + sg.name));
+      if (si < pg.stage) b.appendChild(el('span', '', '✓'));
+      if (si === pg.stage) {
+        var d = el('span', 'dots'); for (var k = sg.first; k <= sg.last; k++) d.appendChild(el('i', k <= S.i ? 'd' : '')); b.appendChild(d); on = b;
+      }
+      box.appendChild(b);
+    });
+    if (on) box.scrollLeft = Math.max(0, on.offsetLeft - 40);
+    $('progI').style.width = (S.i / (S.M.pages.length - 1) * 100) + '%';
+    var last = S.M.pages.length - 1;
+    $('prev').disabled = S.i <= 0; $('next').disabled = S.i >= last;
+    $('next').textContent = S.i === 0 ? '開始製作 ▶' : S.i === last - 1 ? '完成 ▶' : '下一步 ▶';
+  }
+
+  /* ================= 文字、圖片、影片的小零件 ================= */
+  /* 葉玉苓：後台原文的綠字改鼠尾草綠，其他顏色一律酒紅粗體（字不變，只換顏色） */
+  function palColor(c) {
+    c = String(c || '').toLowerCase(); var v = null, m;
+    var named = { red: [255, 0, 0], blue: [0, 0, 255], green: [0, 128, 0], lime: [0, 255, 0], navy: [0, 0, 128], olive: [128, 128, 0], teal: [0, 128, 128] };
+    if (named[c]) v = named[c];
+    else if ((m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(c))) v = [parseInt(m[1] + m[1], 16), parseInt(m[2] + m[2], 16), parseInt(m[3] + m[3], 16)];
+    else if ((m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/.exec(c))) v = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+    else if ((m = /rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(c))) v = [+m[1], +m[2], +m[3]];
+    if (v && v[1] > v[0] + 20 && v[1] >= v[2]) return { c: '#72A276', b: 0 };
+    return { c: '#7D1D17', b: 1 };
+  }
+  /* 曾美玲：數字（連同單位）放大加紅底線。只改顯示，字一個都沒改 */
+  var NUM_RE = /(\d+(?:\.\d+)?(?:\s*[~～\-－]\s*\d+(?:\.\d+)?)?\s*(?:g|ml|cm|公克|克|公分|分鐘|分|秒|速|度|°C|℃|平匙|匙|下|圈|次|個|片|顆|包|條|滴)?)/;
+  function numTo(s, t) {
+    var parts = String(t).split(NUM_RE);
+    if (parts.length < 2) { s.textContent = t; return; }
+    each(parts, function (p, i) { if (!p) return; if (i % 2) s.appendChild(el('span', 'num', p)); else s.appendChild(document.createTextNode(p)); });
+  }
+  function runsTo(parent, runs) {
+    each(runs, function (r) {
+      var s = el('span', r.s > 1.15 ? 'big' : ''); numTo(s, r.t);
+      if (r.c) { var pc = palColor(r.c); s.style.color = pc.c; if (pc.b) s.style.fontWeight = '800'; } if (r.b) s.style.fontWeight = '800'; if (r.u) s.style.textDecoration = 'underline';
+      parent.appendChild(s);
+    });
+  }
+  function groupBody(g, ctr, badge) {
+    var f = document.createDocumentFragment(), acts = 0;
+    each(g.lines, function (l) {
+      if (l.kind === 'act') {
+        acts++; ctr.n++; var d = el('div', 'ln'); d.appendChild(el('span', 'no', String(ctr.n))); var t = el('span', 'tx'); runsTo(t, l.runs); d.appendChild(t); f.appendChild(d);
+      } else if (l.kind === 'sub') { var d2 = el('div', 'ln sub'); var t2 = el('span', 'tx'); runsTo(t2, l.runs); d2.appendChild(t2); f.appendChild(d2); }
+      else { var d3 = el('div', l.kind === 'note' ? 'note' : l.kind === 'rw' ? 'rwnote' : 'lead'); runsTo(d3, l.runs); f.appendChild(d3); }
+    });
+    if (!acts && !g.lines.length) { var c = el('div', 'ln cap'); c.appendChild(el('span', 'tx', g.title)); f.appendChild(c); }
+    if (g.imgs.length) { var th = el('div', 'thumbs'); each(g.imgs, function (src) { var im = el('img'); im.src = src; im.alt = ''; im.setAttribute('data-act', 'zoomimg'); th.appendChild(im); }); f.appendChild(th); }
+    if (badge && (g.video || g.img)) f.appendChild(el('span', 'badge', g.video ? '▶ 點這裡看這一段影片' : '點這裡看圖'));
+    return f;
+  }
+  function mkVideo(src, o) {
+    var v = document.createElement('video'); v.muted = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+    v.preload = (o && o.preload) || 'metadata'; if (o && o.loop) v.loop = true; if (o && o.controls) v.controls = true; v.setAttribute('data-src', src); return v;
+  }
+  function playV(v) { try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+  function killVideos(root) {
+    each(root.querySelectorAll('video'), function (v) { try { v.onended = null; v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { } });
+  }
+  function mediaEl(g) {   /* 分鏡格、直排用：先放著，翻到這頁才載入 */
+    if (g.video) return mkVideo(g.video, { preload: 'auto' });
+    var im = el('img'); im.src = g.img; im.alt = ''; return im;
+  }
+  function zoomBtn(src, isVideo) { var b = btn('zb', '⤢', 'zoom', src); b.setAttribute('data-k', isVideo ? 'v' : 'i'); b.setAttribute('aria-label', '放大'); return b; }
+  function titleEl(pg) {
+    var sg = S.M.stages[pg.stage], h = el('h2', 'ptitle', pg.title);
+    h.appendChild(el('small', '', sg.no + ' ' + sg.name + '・第 ' + (S.i - sg.first + 1) + ' 頁／共 ' + (sg.last - sg.first + 1) + ' 頁'));
+    return h;
+  }
+  function headEls(root, pg) {
+    root.appendChild(titleEl(pg));
+    var hint = false; each(pg.groups, function (g) { if (g.hint) hint = true; });
+    if (hint) root.appendChild(el('div', 'hint', '先看完影片，再動手'));
+    if (pg.inline && V5) {
+      var d5 = el('div', 'ipk ipk5'); d5.appendChild(el('b', '', '這一步先拿（' + pg.inline.all.length + ' 樣）'));
+      var gc5 = getCont(pg.inline.bowls, pg.inline.tools); if (gc5) d5.appendChild(gc5);
+      var itl5 = notBowl(pg.inline.tools, pg.inline.bowls);
+      /* 12/01 許翊翔：步驟頁上方的「這一步先拿」也用拿料頁的碗卡片（①②、先秤／再舀、用量、每樣自己的取料區、▼），不再寫成一行字 */
+      /* 碗卡片在左、器具清單在右並排（橫放、直放都放得下），步驟圖不會被擠到下面 */
+      var row5 = el('div', 'ipkrow');
+      if (pg.inline.bowls.length) {
+        var bs5 = el('div', 'bowls'), all5 = pg.inline.all;
+        each(pg.inline.bowls, function (b) { bs5.appendChild(bowlCard(b, -1, function (it) { return all5.indexOf(it); })); });
+        row5.appendChild(bs5);
+      }
+      if (itl5.length) {
+        var tw5 = el('div', 'itools'); tw5.appendChild(el('div', 'ith', '器具 ' + itl5.length + ' 樣'));
+        /* 12/01 許翊翔：器具也標取料區（跟拿料頁同一種列：品名、數量、區域標籤），照走動順序排 */
+        each(itl5, function (it) { tw5.appendChild(itemRow(-1, it, -1, 'bowl')); });
+        row5.appendChild(tw5);
+      }
+      d5.appendChild(row5); root.appendChild(d5);
+    } else if (pg.inline) {
+      var d = el('div', 'ipk'); d.appendChild(el('b', '', '先拿：'));
+      var parts = []; each(pg.inline.all, function (it) { parts.push(it.n + ' ' + qtyTxt(it.q, it.u) + '（' + areaName(it.a) + '）'); });
+      d.appendChild(document.createTextNode(parts.join('、'))); root.appendChild(d);
+    }
+  }
+  function wide() { return window.innerWidth > 820; }
+  function tailEls(root, pg, noTimer) {
+    var tips = []; each(pg.groups, function (g) { each(g.tips, function (t) { tips.push(t); }); });
+    if (tips.length) {
+      var d = el('details', 'tips'); d.appendChild(el('summary', '', '💡 小教室（' + tips.length + '）'));
+      each(tips, function (r) { var p = el('p'); each(r, function (x) { p.appendChild(document.createTextNode(x.t)); }); d.appendChild(p); }); root.appendChild(d);
+    }
+    if (pg.timer && !noTimer) root.appendChild(timerBox());
+  }
+
+  function timerBox() { var t = el('div', 'tctl'); t.id = 'tctl'; return t; }
+  /* ================= 三種版面 ================= */
+  function vA(pg) {
+    var root = el('div', 'pg pgA'); headEls(root, pg);
+    var cols = el('div', 'cols'), lc = el('div', 'lcol'), mb = el('div', 'mbox'); mb.id = 'mbox';
+    var side = el('div', 'side'), ctr = { n: 0 }, w = wide(), nm = 0;
+    each(pg.groups, function (g) { if (g.video || g.img) nm++; });
+    each(pg.groups, function (g, gi) {
+      var d = btn('grp', null, 'grp', gi); d.appendChild(groupBody(g, ctr, nm > 1)); side.appendChild(d);   /* 有兩段以上的圖或影片才提示「點這裡看」 */
+      if (g.video) each([].filter.call(d.querySelectorAll('.ln'), function (x) { return x.querySelector('.no'); }), function (x, k) { x.className += ' cc'; x.setAttribute('data-act', 'cc'); x.setAttribute('data-v', gi + ':' + k); });
+    });
+    if (pg.groups.some(function (g) { return g.video; })) side.appendChild(el('div', 'cchint', '👆 點一句，影片只重播那一句（再點一次取消）'));
+    lc.appendChild(mb); if (pg.timer && w) lc.appendChild(timerBox());   /* 橫放：倒數放在大圖下面的空位；直放：放在步驟後面 */
+    tailEls(side, pg, w);
+    cols.appendChild(lc); cols.appendChild(side); root.appendChild(cols); return root;
+  }
+  function vB(pg) {
+    if (pg.groups.length === 1) return vA(pg);   /* 只有一格：分鏡格跟圖文並排長一樣 */
+    var root = el('div', 'pg pgB'); headEls(root, pg);
+    var grid = el('div', 'panels n' + Math.min(pg.groups.length, 5)), ctr = { n: 0 };
+    each(pg.groups, function (g, gi) {
+      var p = el('div', 'pan'); p.setAttribute('data-act', 'pan'); p.setAttribute('data-v', gi);
+      if (g.video || g.img) { var m = el('div', 'pmedia'); m.appendChild(mediaEl(g)); m.appendChild(zoomBtn(g.video || g.img, !!g.video)); p.appendChild(m); }
+      var t = el('div', 'ptext'); t.appendChild(groupBody(g, ctr, false)); p.appendChild(t); grid.appendChild(p);
+    });
+    root.appendChild(grid); tailEls(root, pg); return root;
+  }
+  function vC(pg) {
+    var root = el('div', 'pg pgC'); headEls(root, pg); var ctr = { n: 0 };
+    each(pg.groups, function (g) {
+      var c = el('div', 'cgrp');
+      if (g.video || g.img) { var m = el('div', 'cmedia'); m.appendChild(mediaEl(g)); m.appendChild(zoomBtn(g.video || g.img, !!g.video)); c.appendChild(m); }
+      c.appendChild(groupBody(g, ctr, false)); root.appendChild(c);
+    });
+    tailEls(root, pg); return root;
+  }
+  /* 影片怎麼播：A＝大圖區一次一段，播完自動換下一段（點了哪一段就停在那段重播）；B＝各格輪流播，一次只播一格；C＝捲到畫面裡才播 */
+  function stopMedia() {
+    var mc = S.mc; S.mc = null;
+    if (mc) { if (mc.tm) clearTimeout(mc.tm); if (mc.io) mc.io.disconnect(); mc.dead = true; }
+    var m = $('main'); if (m) killVideos(m);
+  }
+  function startMedia(pg) {
+    if (pg.kind === 'pick') { if (S.pick === 'zone') fitZph(); return; }
+    if (pg.kind !== 'steps' || isGal(pg)) return;
+    if (S.layout === 'D') { startR(pg); return; }
+    var main = $('main'), box = $('mbox');
+    if (box) { startA(pg, box); return; }
+    if (S.layout === 'B') {
+      var vids = [].slice.call(main.querySelectorAll('.pan video')), st = { cur: -1 }; S.mc = st;
+      var playAt = function (k) {
+        if (st.dead || !vids.length) return; k = (k + vids.length) % vids.length; st.cur = k;
+        each(vids, function (v, j) { if (j !== k) { try { v.pause(); } catch (e) { } } });
+        each(main.querySelectorAll('.pan'), function (p) { p.className = 'pan' + (p.contains(vids[k]) ? ' on' : ''); });
+        var v = vids[k]; try { v.currentTime = 0; } catch (e) { } v.onended = function () { playAt(k + 1); }; playV(v);
+      };
+      st.pan = function (gi) {
+        var p = main.querySelectorAll('.pan')[gi], v = p && p.querySelector('video'), k = v ? vids.indexOf(v) : -1;
+        if (k >= 0) playAt(k); else each(main.querySelectorAll('.pan'), function (x, j) { x.className = 'pan' + (j === gi ? ' on' : ''); });
+      };
+      each(vids, function (v, j) {   /* 先各播一下再停，讓每一格都看得到第一個畫面 */
+        v.src = v.getAttribute('data-src');
+        if (j > 0) { try { var pr = v.play(); if (pr && pr.then) pr.then(function () { if (st.cur !== j) v.pause(); }).catch(function () { }); } catch (e) { } }
+      });
+      playAt(0);
+      return;
+    }
+    var vs = [].slice.call(main.querySelectorAll('.cmedia video')); if (!vs.length) return;
+    each(vs, function (v) { v.loop = true; v.src = v.getAttribute('data-src'); });
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function (es) { each(es, function (e) { if (e.isIntersecting && e.intersectionRatio >= 0.5) playV(e.target); else { try { e.target.pause(); } catch (x) { } } }); }, { root: main, threshold: [0, 0.5, 1] });
+      each(vs, function (v) { io.observe(v); }); S.mc = { io: io };
+    } else each(vs, function (v) { v.controls = true; });
+  }
+  function startA(pg, box) {
+    var withMedia = []; each(pg.groups, function (g, gi) { if (g.video || g.img) withMedia.push(gi); });
+    var st = { g: -1, lock: false, tm: 0, seg: null, cc: null }; S.mc = st;
+    function next() { if (st.dead || withMedia.length < 2) return; var k = withMedia.indexOf(st.g); show(withMedia[(k + 1) % withMedia.length], false); }
+    function lnsOf(gi) { var d = $('main').querySelectorAll('.grp')[gi]; return d ? [].slice.call(d.querySelectorAll('.ln.cc')) : []; }
+    function show(gi, byUser) {
+      if (st.dead) return; clearTimeout(st.tm); st.g = gi; st.seg = null; st.cc = null; if (byUser) st.lock = true;
+      var g = pg.groups[gi]; killVideos(box); box.innerHTML = '';
+      each($('main').querySelectorAll('.grp'), function (d, j) { d.className = 'grp' + (j === gi && pg.groups.length > 1 ? ' on' : ''); });
+      each($('main').querySelectorAll('.ln.cc'), function (x) { x.className = x.className.replace(/ (cur|loop)\b/g, ''); });
+      if (g.video) {
+        var v = mkVideo(g.video, { preload: 'auto' }); v.loop = st.lock || withMedia.length < 2; v.src = g.video; box.appendChild(v);
+        if (!v.loop) v.onended = next;
+        v.onerror = function () { if (st.dead || v._retry) return; v._retry = 1; setTimeout(function () { if (!st.dead && st.g === gi) { v.src = g.video; v.load(); playV(v); } }, 1500); };
+        playV(v); box.appendChild(zoomBtn(g.video, true));
+        /* 字幕：影片下方一次一句（陳靜、曾美玲），右邊同一句標黃；秒數用張薏標的表 */
+        var lns = lnsOf(gi);
+        if (lns.length) {
+          var bar = el('div', 'ccbar'); bar.style.display = 'none'; box.appendChild(bar);
+          var cc = st.cc = { gi: gi, v: v, lns: lns, T: null, last: -2 };
+          var upd = function () {
+            if (st.dead || st.cc !== cc) return;
+            if (!cc.T && v.duration) cc.T = ccStarts(g, v, lns.length); var T = cc.T || ccStarts(g, v, lns.length);
+            var t = v.currentTime || 0;
+            if (st.seg) { if (t >= st.seg.b - 0.08 || t < st.seg.a - 0.6) { try { v.currentTime = st.seg.a; } catch (e) { } t = st.seg.a; } }
+            var k = -1; for (var i = 0; i < T.length; i++) if (T[i] != null && t >= T[i] - 0.05) k = i;
+            var key = k + (st.seg ? 'L' : ''); if (key === cc.last) return; cc.last = key;
+            bar.innerHTML = '';
+            if (k < 0) { bar.style.display = 'none'; } else {
+              bar.style.display = '';
+              if (lns.length > 1) bar.appendChild(el('span', 'ccp', (k + 1) + ' / ' + lns.length));
+              if (st.seg) bar.appendChild(el('span', 'ccl', '🔁 只重播這一句（點右邊同一句取消）'));
+              var tx = lns[k].querySelector('.tx'); if (tx) bar.appendChild(tx.cloneNode(true));
+            }
+            each(lns, function (x, j) { x.className = x.className.replace(/ cur\b/g, '') + (j === k ? ' cur' : ''); });
+          };
+          v.addEventListener('timeupdate', upd); v.addEventListener('loadedmetadata', upd); v.addEventListener('seeked', upd);
+        }
+      } else if (g.img) {
+        var im = el('img'); im.src = g.img; im.alt = ''; box.appendChild(im); box.appendChild(zoomBtn(g.img, false));
+        if (/微波/.test(groupText(g))) box.appendChild(mwNote());   /* 陳靜：微波爐跟烤箱別認錯 */
+        /* 曾美玲：照片不自動換下一段（客人自己點），只有影片會接著播 */
+      } else {
+        var t = ''; each(g.lines, function (l) { if (!t && (l.kind === 'act' || l.kind === 'sub')) t = l.runs.map(function (r) { return r.t; }).join(''); });
+        box.appendChild(el('div', 'ph', t || g.title));
+      }
+      if (withMedia.length > 1) {
+        var d = el('div', 'mdots'); each(withMedia, function (x) { d.appendChild(el('i', x === gi ? 'on' : '')); }); box.appendChild(d);
+        if (g.video || g.img) box.appendChild(el('div', 'mcap', '第 ' + (withMedia.indexOf(gi) + 1) + ' 段／共 ' + withMedia.length + ' 段'));
+      }
+    }
+    /* 張薏：點一句字幕 → 影片只循環那一句；再點同一句取消 */
+    st.loopLine = function (v0) {
+      var p = String(v0).split(':'), gi = Number(p[0]), k = Number(p[1]);
+      if (st.seg && st.seg.gi === gi && st.seg.k === k) { st.seg = null; each(lnsOf(gi), function (x) { x.className = x.className.replace(/ loop\b/g, ''); }); if (st.cc) st.cc.last = -2; return; }
+      if (st.g !== gi) show(gi, true);
+      var cc = st.cc; if (!cc) return;
+      var v = cc.v, go2 = function () {
+        var T = ccStarts(pg.groups[gi], v, cc.lns.length), sg = ccSeg(T, k, v.duration);
+        if (!sg) { var x = cc.lns[k]; x.style.opacity = '.4'; setTimeout(function () { x.style.opacity = ''; }, 500); return; }   /* 影片沒拍這句 */
+        st.lock = true; v.loop = true; v.onended = null; st.seg = { gi: gi, k: k, a: sg[0], b: sg[1] }; cc.last = -2;
+        each(cc.lns, function (x, j) { x.className = x.className.replace(/ loop\b/g, '') + (j === k ? ' loop' : ''); });
+        try { v.currentTime = sg[0]; } catch (e) { } playV(v);
+      };
+      if (v.duration) go2(); else v.addEventListener('loadedmetadata', go2, { once: true });
+    };
+    st.show = show;
+    show(withMedia.length ? withMedia[0] : 0, false);
+  }
+  /* ================= 拿料頁 ================= */
+  function areaName(a) { var x = (S.data.areas || {})[a]; return (x && x.name) || '其他'; }
+  function zoneChip(a) { return paintArea(el('span', 'zone', areaName(a)), a); }
+  var ORD = '①②③④⑤⑥';
+  function actTxt(it, j) { return /匙/.test(it.u) ? (j ? '再舀' : '先舀') : /^(g|ml|克|公克)$/i.test(String(it.u || '')) ? (j ? '再秤' : '先秤') : (j ? '再放' : '先放'); }
+  function itemRow(pi, it, idx, mode) {
+    var key = pi + ':' + idx, r = V5 ? el('div', 'it nochk') : btn('it' + (S.got[key] ? ' got' : ''), null, 'got', key);   /* 11/30 經營者：第 5 版拿料頁不打勾 */
+    if (!V5) r.appendChild(el('span', 'chk'));
+    if (mode === 'zone' && it.bowl) r.appendChild(el('span', 'lt' + (V5 ? (it.mg ? ' mg' : ' one') : ''), it.bowl));
+    if (V5 && mode === 'bowl' && it.mg) r.appendChild(el('span', 'ord', ORD.charAt(it.ord - 1)));
+    var nm0 = el('span', 'nm', it.n); if (/^【/.test(String(it.n || ''))) nm0.className = 'nm brk';   /* 12/01 許翊翔：「【A區】」開頭的全形括號左邊有半格空白，往左拉齊頭（字不變） */
+    r.appendChild(nm0);
+    if (V5 && mode === 'bowl' && it.mg) r.appendChild(el('span', 'act', actTxt(it, it.ord - 1))); r.appendChild(el('span', 'q', qtyTxt(it.q, it.u)));
+    if (mode !== 'zone') r.appendChild(zoneChip(it.a));
+    return r;
+  }
+  /* 一個容器的卡片（拿料頁、步驟頁上方「這一步先拿」共用；12/01 從 vPick 抽出來，畫法沒改） */
+  /* 12/01 許翊翔：「① 先拿容器」——塑膠碗、瓷碗都放在洞洞牆正面，一次拿齊再照 A→E 裝，不用裝一樣回去拿一個碗；
+     冰箱區的材料也帶著空碗一趟裝完。
+     器具清單裡的空碗（後台步驟要用、不裝材料的彩色塑膠碗／白色瓷碗）一起算；直接裝材料的工作盆、擠花袋也列進來（標它在哪一區），
+     這些都從器具清單拿掉不重複列。攪拌缸不在器具清單（在攪拌區，有裝法提醒），不列。沒有容器的頁不顯示。 */
+  var BOWL_AREA = '5e1bd8a2-04b1-457a-8638-fef023c223f3';   /* 碗放在洞洞牆正面 */
+  function emptyBowl(it) { return /^(彩色塑膠碗|白色瓷碗)$/.test(String(it.n || '').trim()) ? (String(it.n).trim() === '白色瓷碗' ? 'c2' : 'c1') : ''; }
+  function bareName(n) { return String(n || '').replace(/【[^】]*】/g, '').trim(); }
+  function contPlan(bowls, tools) {
+    var left = (tools || []).slice(), n1 = 0, n2 = 0, e1 = 0, e2 = 0, others = [];
+    each(bowls, function (b) { if (b.kind === 'c1') n1++; else if (b.kind === 'c2') n2++; });
+    left = left.filter(function (it) { var k = emptyBowl(it), q = parseInt(it.q, 10) || 1; if (k === 'c1') { e1 += q; return false; } if (k === 'c2') { e2 += q; return false; } return true; });
+    each(bowls, function (b) {
+      if (b.kind !== 'into' && b.kind !== 'bag') return;
+      for (var i = 0; i < left.length; i++) {
+        var t = left[i]; if (bareName(t.n) !== b.name) continue;
+        others.push({ nm: t.n, u: t.u, a: t.a });
+        var q = parseInt(t.q, 10) || 1;
+        if (q > 1) { var c = {}; for (var k in t) c[k] = t[k]; c.q = q - 1; left[i] = c; } else left.splice(i, 1);
+        return;
+      }
+    });
+    return { n1: n1, n2: n2, e1: e1, e2: e2, others: others, tools: left };
+  }
+  function notBowl(tools, bowls) { return V5 ? contPlan(bowls || [], tools).tools : tools; }
+  function getCont(bowls, tools) {
+    if (!V5) return null;
+    var P = contPlan(bowls, tools), nb1 = P.n1 + P.e1, nb2 = P.n2 + P.e2;
+    if (!(nb1 + nb2 + P.others.length)) return null;
+    var d = el('div', 'getc'); d.appendChild(el('span', 'gno', '①'));
+    d.appendChild(el('span', 'gtt', '先拿容器'));
+    var chips = [];
+    if (nb1) chips.push({ img: '/img/pbowl.png', nm: '彩色塑膠碗', n: nb1, at: '洞洞牆正面', a: BOWL_AREA });
+    if (nb2) chips.push({ img: '/img/cbowl.png', nm: '白色瓷碗', n: nb2, at: '洞洞牆正面', a: BOWL_AREA });
+    each(P.others, function (o) { chips.push({ img: '', nm: o.nm, n: 1, u: o.u, at: areaName(o.a), a: o.a }); });
+    var ao = function (a) { var n = AREA_ORDER.indexOf(a); return n < 0 ? 99 : n; };
+    chips = chips.map(function (c, j) { return [c, j]; }).sort(function (x, y) { return ao(x[0].a) - ao(y[0].a) || x[1] - y[1]; }).map(function (x) { return x[0]; });   /* 照走動順序 */
+    each(chips, function (c) {
+      var s = el('span', 'gch' + (c.img ? '' : ' noimg'));
+      if (c.img) { var ic = el('img'); ic.src = BACK + c.img; ic.alt = ''; s.appendChild(ic); }
+      s.appendChild(el('span', '', c.nm + ' ×' + c.n)); s.appendChild(el('span', 'gar', c.at)); d.appendChild(s);
+    });
+    var nx = '';
+    if (bowls.length) { var first = bowls[0].letter, last = bowls[bowls.length - 1].letter; nx = first === last ? '② 再裝 ' + first : '② 再照 ' + first + '→' + last + ' 順序裝'; }
+    var ee = P.e1 + P.e2; if (ee) nx += (nx ? '（另 ' : '② ') + ee + ' 個空碗留著後面用' + (nx ? '）' : '');
+    d.appendChild(el('span', 'gnx', nx));
+    return d;
+  }
+  function bowlCard(b, pi, idx) {
+    var mg = b.items.length > 1, c = el('div', 'bowl' + (V5 && mg ? ' mg' : '')), bh = el('div', 'bh'); bh.appendChild(el('span', 'lt' + (V5 ? (mg ? ' mg' : ' one') : ''), b.letter));
+    if (b.kind !== 'bag' && b.kind !== 'into') { var ic = el('img'); ic.src = BACK + (b.kind === 'c2' ? '/img/cbowl.png' : '/img/pbowl.png'); ic.alt = ''; bh.appendChild(ic); }
+    bh.appendChild(el('span', '', b.name));
+    if (V5) bh.appendChild(el('span', 'bcnt ' + (mg ? 'mg' : 'one'), mg ? '這碗裝 ' + b.items.length + ' 樣' : '只裝 1 樣'));
+    else if (b.use) bh.appendChild(el('span', 'use', b.use));   /* 第 5 版拿料頁不寫用在哪一步（11/30 經營者：會讓客人取料時混淆） */
+    c.appendChild(bh); if (b.tip) c.appendChild(el('div', 'btip', '⚖️ ' + b.tip));
+    each(b.items, function (it, j) { if (V5 && mg && j) c.appendChild(el('div', 'oarr', '▼')); c.appendChild(itemRow(pi, it, idx(it), 'bowl')); });
+    return c;
+  }
+  function vPick(pg, pi) {
+    var root = el('div', 'pg pick'), sg = S.M.stages[pg.stage];
+    var h = el('h2', 'ptitle', pg.ptitle ? pg.title : '先拿齊這一段要用的'); h.appendChild(el('small', '', sg.no + ' ' + sg.name)); root.appendChild(h);
+    var flow = [];
+    if (pg.ptitle) { for (var k2 = pi + 1; k2 <= sg.last; k2++) { var p2 = S.M.pages[k2]; if (p2.kind === 'pick' || p2.inline) break; if (p2.kind === 'steps' && !p2.promo) flow.push(p2.title); } }
+    else for (var k = sg.first; k <= sg.last; k++) { var p = S.M.pages[k]; if (p.kind === 'steps' && !p.promo) flow.push(p.title); }
+    root.appendChild(el('div', 'flow', (pg.ptitle ? '拿完接著做：' : '這一段要做：') + flow.join(' → ') + (V5 ? '（這一趟 ' + pg.all.length + ' 樣）' : '')));
+    var bar = el('div', 'pkbar'), cg = el('span', 'cntg'); if (!V5) { cg.id = 'gotCnt'; bar.appendChild(cg); }
+    var spoon = false; each(pg.all, function (it) { if (/匙/.test(it.u)) spoon = true; });
+    if (spoon && S.M.spoon) bar.appendChild(btn('', '平匙怎麼舀？', 'spoon'));
+    root.appendChild(bar);
+    var gc = getCont(pg.bowls, pg.tools); if (gc) root.appendChild(gc);   /* 照碗、照區域兩種看法都先叫客人拿碗 */
+    var idx = function (it) { return pg.all.indexOf(it); };
+    if (S.pick === 'zone') {
+      var zs = el('div', 'zones'), ids = AREA_ORDER.slice();
+      each(pg.all, function (it) { if (ids.indexOf(it.a) < 0) ids.push(it.a); });
+      each(ids, function (a) {
+        var its = pg.all.filter(function (it) { return it.a === a; }); if (!its.length) return;
+        its.sort(function (x, y) { return (x.bowl ? 0 : 1) - (y.bowl ? 0 : 1) || (x.bowl < y.bowl ? -1 : x.bowl > y.bowl ? 1 : 0); });
+        var c = el('div', 'zcard'), zh = el('div', 'zh', areaName(a)); paintArea(zh, a);
+        var img = ((S.data.areas || {})[a] || {}).img; if (img) { var b = btn('', '📍 看位置', 'zoom', abs(img)); b.setAttribute('data-k', 'i'); zh.appendChild(b); }
+        c.appendChild(zh); each(its, function (it) { c.appendChild(itemRow(pi, it, idx(it), 'zone')); }); zs.appendChild(c);
+      });
+      root.appendChild(zs);
+      if (pg.bowls.length) {
+        var lg = []; each(pg.bowls, function (b) { lg.push(b.letter + '＝' + b.name + (b.items.length > 1 ? (V5 ? '（這碗裝 ' + b.items.length + ' 樣）' : '（' + b.items.length + ' 樣裝一起）') : (V5 ? '（只裝 1 樣）' : ''))); });
+        root.appendChild(el('div', 'flow', '圓圈裡的字母是要裝進哪個容器：' + lg.join('、')));
+      }
+    } else {
+      if (pg.bowls.length) {
+        root.appendChild(el('h3', 'sec', '裝這 ' + pg.bowls.length + ' 個容器'));
+        var bs = el('div', 'bowls');
+        each(pg.bowls, function (b) { bs.appendChild(bowlCard(b, pi, idx)); });
+        root.appendChild(bs);
+      }
+      var ptl = notBowl(pg.tools, pg.bowls);
+      if (ptl.length) {
+        root.appendChild(el('h3', 'sec', '器具 ' + ptl.length + ' 樣'));
+        var tl = el('div', 'tools'); each(ptl, function (it) { tl.appendChild(itemRow(pi, it, idx(it), 'bowl')); }); root.appendChild(tl);
+      }
+    }
+    var merged = false; each(pg.bowls, function (b) { if (b.items.length > 1 || b.kind === 'bag') merged = true; });
+    if (merged) root.appendChild(el('div', 'pnote', V5 ? '第 5 版裝碗規則：原則上一個容器最多只有一樣要秤重，而且先秤；之後加進去的都是用平匙的，秤錯也不會整碗報廢。例外（兩樣都要秤）會寫「歸零再秤」的提醒。紫色＝這碗裝好幾樣，照 ①② 順序裝；灰色＝只裝 1 樣。拿料頁不寫用在哪一步，到步驟頁才說。還沒經主廚確認。' : '原型註記：幾樣食材裝同一個容器是建議做法，還沒經主廚確認；現行平板寫的是「一種食材一個容器」。'));
+    return root;
+  }
+  function paintGot() {
+    var c = $('gotCnt'); if (!c) return; var rs = $('main').querySelectorAll('.zi.chk6'), n = 0;
+    each(rs, function (r) { if (/ got/.test(r.className)) n++; });
+    c.textContent = '已拿 ' + n + '／' + rs.length + (n && n === rs.length ? '　✓ 拿齊了' : '');
+  }
+
+  /* ================= 封面、完成 ================= */
+  function vCover(pg) {
+    var root = el('div', 'pg cover'), cols = el('div', 'cols'), mb = el('div', 'mbox'), side = el('div', 'side');
+    if (S.M.intro && S.M.intro.video) { var v = mkVideo(S.M.intro.video, { preload: 'metadata', controls: true }); v.muted = false; v.removeAttribute('muted'); v.src = S.M.intro.video; if (S.data.cover) v.poster = abs(S.data.cover); mb.appendChild(v); }
+    else if (S.data.cover) { var im = el('img'); im.src = abs(S.data.cover); im.alt = ''; mb.appendChild(im); }
+    side.appendChild(el('div', 'ck', '請確認你要做的是'));
+    side.appendChild(el('h1', '', pg.title));
+    side.appendChild(el('div', 'lead', S.M.intro ? '如果不是，請找服務人員協助。請先看左邊的介紹影片。' : '如果不是，請找服務人員協助。'));
+    var sl = el('div', 'slist');
+    each(S.M.stages, function (sg) { var d = el('div', '', sg.no + ' ' + sg.name); d.appendChild(el('span', '', (sg.last - sg.first + 1) + ' 頁')); sl.appendChild(d); });
+    side.appendChild(sl);
+    side.appendChild(btn('bigbtn', '開始製作 ▶', 'next'));
+    cols.appendChild(mb); cols.appendChild(side); root.appendChild(cols); return root;
+  }
+  function vDone() {
+    var root = el('div', 'pg done');
+    root.appendChild(el('h2', 'ptitle', '🎉 完成了！辛苦了'));
+    root.appendChild(el('div', 'lead', '有任何問題，請洽服務人員。'));
+    if (S.data.pres) { root.appendChild(el('h3', 'sec', '保存方式')); root.appendChild(el('div', 'pres', S.data.pres)); }
+    root.appendChild(btn('bigbtn', '回到第一頁', 'stage', -1));
+    return root;
+  }
+
+  /* ================= 烤箱倒數（示範功能） ================= */
+  function paintTimer() {
+    var d = $('tctl'), pg = S.M.pages[S.i]; if (!d || !pg.timer) return; d.innerHTML = '';
+    if (S.tmode === 'desk') {   /* 張薏：用店裡桌上的計時器；之後每一頁上方都有黃色「⏰ 桌上計時器響了？」 */
+      var dk = el('div', 'deskt', '⏲ 用桌上的計時器設定 ' + pg.timer.min + ' 分鐘，按開始。計時器響了，按畫面上方黃色的「⏰ 桌上計時器響了？」，做完烤熟測試會回到原本那一步。');
+      d.appendChild(dk); return;
+    }
+    var t = S.timer, goT = (S.M.pages[S.M.keys[pg.timer.go]] || {}).title || '下一步';
+    if (t) {
+      var left = Math.max(0, Math.round((t.end - Date.now()) / 1000));
+      d.appendChild(el('span', 'left', left > 0 ? '⏱ ' + mmss(left) : '⏰ 時間到'));
+      d.appendChild(el('span', 'sm', left > 0 ? '倒數中，可以先往下做。時間到，上方會提醒你做「' + goT + '」' : '請去做「' + goT + '」'));
+      d.appendChild(btn('demo', '取消倒數', 'tstop'));
+    } else {
+      d.appendChild(btn('go', '⏱ 開始 ' + pg.timer.min + ' 分鐘倒數', 'tstart', pg.timer.min * 60));
+      d.appendChild(el('span', 'sm', '時間到，上方會提醒你做「' + goT + '」'));
+      d.appendChild(btn('demo', '示範用：改成 10 秒', 'tstart', 10));
+    }
+  }
+  function tick() {
+    var t = S.timer, chip = $('tm'); if (!chip) return;
+    if (S.tmode === 'desk') {
+      var on = S.M && !S.baked && S.tp >= 0 && S.i > S.tp && S.i < S.M.pages.length - 1 && S.M.pages[S.i].key !== 'bake-test';
+      chip.style.display = on ? '' : 'none'; if (on) { chip.className = 'tm desk'; chip.textContent = '⏰ 桌上計時器響了？'; } return;
+    }
+    if (!t) { chip.style.display = 'none'; return; }
+    if (Date.now() >= t.end && !t.popped) { t.popped = true; showBake(); }   /* 林晏綺：時間到直接跳出烤熟測試 */
+    var left = Math.max(0, Math.round((t.end - Date.now()) / 1000)); chip.style.display = '';
+    if (left > 0) { chip.className = 'tm'; chip.textContent = '⏱ ' + t.label + ' ' + mmss(left); }
+    else { chip.className = 'tm done'; chip.textContent = '⏰ 時間到：點這裡做「' + ((S.M.pages[t.go] || {}).title || '') + '」'; }
+    var l = document.querySelector('#tctl .left'); if (l) { if (left > 0) l.textContent = '⏱ ' + mmss(left); else if (l.textContent.indexOf('時間到') < 0) paintTimer(); }
+  }
+
+  /* ================= 浮層 ================= */
+  function closeOv() { each(document.querySelectorAll('.ov'), function (o) { killVideos(o); o.parentNode.removeChild(o); }); }
+  function sheet(title) {
+    closeOv(); var o = el('div', 'ov'); o.setAttribute('data-act', 'close'); var s = el('div', 'sheet');
+    s.appendChild(btn('xb', '✕', 'close')); s.appendChild(el('h3', '', title)); o.appendChild(s); document.body.appendChild(o); return s;
+  }
+  function zoom(src, isVideo) {
+    closeOv(); var o = el('div', 'ov zoomov'); o.setAttribute('data-act', 'close'); var z = el('div', 'zin');
+    if (isVideo) { var v = mkVideo(src, { preload: 'auto', loop: true, controls: true }); v.src = src; z.appendChild(v); playV(v); }
+    else { var im = el('img'); im.src = src; im.alt = ''; z.appendChild(im); }
+    o.appendChild(z); o.appendChild(btn('xb', '✕', 'close')); document.body.appendChild(o);
+  }
+  function showList() {
+    var s = sheet('步驟清單'); s.className += ' slst';
+    var b0 = btn(S.i === 0 ? 'on' : '', null, 'go', 0); b0.appendChild(el('span', '', '')); b0.appendChild(document.createTextNode('開始：確認品項、介紹影片')); s.appendChild(b0);
+    each(S.M.stages, function (sg) {
+      s.appendChild(el('div', 'sg', sg.no + ' ' + sg.name));
+      for (var k = sg.first; k <= sg.last; k++) {
+        var p = S.M.pages[k], b = btn(k === S.i ? 'on' : '', null, 'go', k);
+        b.appendChild(el('span', '', String(k - sg.first + 1))); b.appendChild(document.createTextNode(p.kind === 'pick' ? '拿料' : p.title)); s.appendChild(b);
+      }
+    });
+  }
+  function showSpoon() {
+    var g = S.M.spoon, s = sheet('平匙怎麼舀？'); if (!g) return;
+    each(g.lines, function (l) { var p = el('p'); runsTo(p, l.runs); s.appendChild(p); });
+    var src = g.img || g.imgs[0]; if (src) { var im = el('img'); im.src = src; im.alt = ''; im.style.cssText = 'max-width:100%;max-height:60vh;display:block;margin:0 auto'; s.appendChild(im); }
+  }
+  /* 第 6 版：合併了什麼（控制列「📝 合併了什麼」） */
+  var V6_FROM = [
+    ['許翊翔（主廚）', '整份排頁、裝碗設定當底稿（10 條全收）：巧克力＋奶油同碗、蛋白液＋砂糖直接進攪拌缸、打發蛋白霜改寫、「① 先拿容器」、容器照走動順序排、器具標取料區', '所有拿料頁、打發蛋白霜'],
+    ['葉玉苓', '5 個品牌色（向日葵黃、酒紅、奶油、鼠尾草綠、霧紫）＋字型；取料區每區一個顏色；後台原文的綠字→鼠尾草綠、其他標色字→酒紅粗體（字不變）', '整份'],
+    ['陳靜', 'D 逐列對照版面（影片＋字幕排一列、自動連播、自動捲到正在播的那列）；沒影片的句子框虛線＋「做完上面，接著繼續」箭頭；微波爐紅框提醒；海報頁放大；拿料頁每區放照片、點照片全螢幕；封面照片放長；下一步按鈕加大', '版面 D、拿料頁、封面、海報頁'],
+    ['張薏', '字幕秒數表（12 支影片逐句）；點一句字幕＝影片只循環那一句；「⏰ 桌上計時器響了？」黃鈕；拿料頁打勾；廣告頁移時間', '版面 A、D 的字幕；計時＝桌上計時器'],
+    ['曾美玲', '影片下方一次只出一句字幕；數字放大加紅底線；照片步驟不自動換頁；「看完影片才能下一步」＋「↻ 再看一次」', '全部步驟頁；下一步＝看完影片'],
+    ['林晏綺', '平板倒數，時間到直接跳出烤熟測試浮層（測完回原頁）；「滑到底才能下一步」；廣告頁移時間', '計時＝平板倒數；下一步＝滑到底']
+  ];
+  var V6_OPEN = [
+    ['計時', '桌上計時器（張薏）', '平板倒數（林晏綺）', '控制列「計時」切換；兩種都是烤熟測試跳浮層、測完回原頁'],
+    ['下一步要不要擋', '不擋（陳靜、張薏）', '看完影片（曾美玲）／滑到底（林晏綺）', '控制列「下一步」切換'],
+    ['版面', 'A 圖文並排（經營者保留 A／B／C）', 'D 逐列對照（陳靜）', '控制列「版面」切換'],
+    ['拿料趟數', '同區一趟拿完：6 趟、13 個容器（主廚、陳靜、張薏）', '每個組件自己拿：8 趟、18 個容器（林晏綺）', '這份是 6 趟；8 趟版看會議對照頁']
+  ];
+  var V6_OUT = [
+    ['張薏', '攪拌機 3 支影片的字幕改寫、把「製作蛋白霜麵糊1」拆開插進攪拌機教學', '改到食譜內容，要許翊翔確認後才放'],
+    ['曾美玲', '154 句字幕精簡改寫（92 句）、新寫 26 句（抹面 5 支、攪拌機 3 支等）', '改到食譜內容，要許翊翔確認；這份字幕一律用後台原句'],
+    ['林晏綺', '10 個組件編號、按鈕寫成「我已開始計時」等、收尾交給店員、5 處文字改寫（「攜帶全部食材」→列出品名、「重複1~3」→「4~6」等）', '改到食譜內容或流程，要許翊翔確認；拿料趟數放會議討論'],
+    ['葉玉苓', '點步驟標記做完', '跟「點一句只重播那一句」用同一個手勢，二選一，先收張薏的'],
+    ['陳靜', '版面減到 3 種顏色、碗不標 A、B、C', '改用葉玉苓的 5 色；字母保留，因為主廚的裝碗順序是「照字母秤」']
+  ];
+  function showMine() {
+    var t = S.M.stats, s = sheet('第 6 版（合併版）合併了什麼');
+    var add = function (tag, txt, cls) { var e = el(tag, cls || '', txt); s.appendChild(e); return e; };
+    var tbl = function (rows) { var tb = el('table'); each(rows, function (r, i) { var tr = el('tr'); each(r, function (c, j) { tr.appendChild(el(i ? 'td' : 'th', '', c)); }); tb.appendChild(tr); }); s.appendChild(tb); };
+    add('p', '以許翊翔（主廚）12/01 交的版本為底，收進其他 5 位的特色。經營者 12/4：保留 A 圖文並排、B 分鏡格、C 直排；其他共識照做。食譜內容（後台原文）一個字都沒改，只有主廚自己改寫的打發蛋白霜那一句。');
+    add('h4', '數字');
+    tbl([['', '門市現行', '第 5 版（11/30）', '第 6 版'], ['客人要滑的頁數', t.oPages + ' 頁', V5_BASE.pages + ' 頁', t.nPages + ' 頁'], ['拿料趟數', t.oTrips + ' 趟', V5_BASE.trips + ' 趟', t.nTrips + ' 趟'], ['一趟最多幾樣', t.oMax + ' 樣', V5_BASE.max + ' 樣', t.maxN + ' 樣'], ['容器（碗）', t.oCont + ' 個', V5_BASE.cont + ' 個', t.nCont + ' 個']]);
+    add('p', '第 6 版比第 5 版多 1 頁：裝飾物加購從「等烤時」移到「快完成、要裝飾之前」，變成獨立一頁（共識：張薏、林晏綺、陳靜）。', 'mnote');
+    add('h4', '誰的特色放在哪裡');
+    tbl([['誰', '收進來的', '在哪裡看']].concat(V6_FROM));
+    add('h4', '12/7 會議要決定的（控制列可以直接切換看）');
+    tbl([['議題', '做法一', '做法二', '怎麼看']].concat(V6_OPEN));
+    add('h4', '沒收進來的（改到食譜內容或互相衝突）');
+    tbl([['誰', '內容', '為什麼先不收']].concat(V6_OUT));
+    var d = el('details'); d.appendChild(el('summary', '', '主廚 12/01 的 ' + CHANGES.length + ' 條改法（全收）'));
+    each(CHANGES, function (c, i) {
+      var x = el('div', 'chg'); x.appendChild(el('div', 'ct', (i + 1) + '. ' + c.t));
+      if (c.pg) x.appendChild(el('div', 'cpg', '在哪一頁：' + c.pg));
+      each([['原本規則', c.was], ['主廚改法', c.now], ['理由', c.why], ['客人能省掉', c.save]], function (r) { var ln = el('div', 'cl'); ln.appendChild(el('span', 'ck', r[0])); ln.appendChild(el('span', 'cv', r[1])); x.appendChild(ln); });
+      d.appendChild(x);
+    });
+    s.appendChild(d);
+    add('p', '字幕秒數是張薏看影片標的（約到 0.5 秒），要在門市平板實看校正；沒標到的影片先平均分。', 'mnote');
+  }
+  function showInfo() {
+    var M = S.M, t = M.stats, s = sheet(V5 ? '第 6 版在示範什麼' : '這個原型在示範什麼');
+    var add = function (tag, txt) { var e = el(tag, '', txt); s.appendChild(e); return e; };
+    if (V5) {
+      add('p', '以第 3 版（影片合併）的做法為底，再照經營者 2026-11-27 的要求調整。內容直接讀門市現行的「' + (S.data.name || '') + '」，文字、用量、圖片、影片都沒有改，只改「怎麼排」。門市正式食譜沒有動。');
+      var tb5 = el('table'), rows5 = [['', '門市現行', '第 5 版（11/30）', '第 6 版'], ['客人要滑的頁數', t.oPages + ' 頁', V5_BASE.pages + ' 頁', t.nPages + ' 頁'], ['去拿料的次數', t.oTrips + ' 趟', V5_BASE.trips + ' 趟', t.nTrips + ' 趟'], ['一趟最多拿幾樣', t.oMax + ' 樣', V5_BASE.max + ' 樣', t.maxN + ' 樣'], ['要用的容器', t.oCont + ' 個', V5_BASE.cont + ' 個', t.nCont + ' 個（待主廚確認）']];
+      each(rows5, function (r, i) { var tr = el('tr'); each(r, function (c, j) { tr.appendChild(el(i ? 'td' : 'th', j ? 'n' : '', c)); }); tb5.appendChild(tr); }); s.appendChild(tb5);
+      add('h4', '第 5 版的規則');
+      var u5 = el('ul'); each(['刪掉開頭的教學影片頁，第一頁直接確認品項。', '合併裝碗：一個容器最多只有一樣要秤重，而且先秤；之後加進去的都是用平匙的。平匙不容易錯，秤錯也不會整碗倒掉。', '不固定「一頁拿料＋一頁步驟」：要拿的東西多就另開拿料頁，少的直接寫在那一步最上面。', '一趟最多 10 樣，超過就拆成兩趟，放在真正要用的前面。', '抹面維持 2 頁（先 2 個動作、再 3 個動作）。', '蛋糕體改成「先做麵糊，再準備模具」：蛋白液到要打發前才拿，不用先放在桌上。（待主廚確認）'], function (x) { u5.appendChild(el('li', '', x)); }); s.appendChild(u5);
+    }
+    if (!V5) add('p', '「食譜簡化與新版面」專案第 2 階段的版面原型。內容直接讀門市現行的「' + (S.data.name || '') + '」，文字、用量、圖片、影片都沒有改，只改「怎麼排」。門市正式食譜沒有動。');
+    if (!V5) add('h4', '同一支食譜，排法不同');
+    var tb = el('table'), rows = V5 ? [] : [['', '門市現行', '這個原型'], ['客人要滑的頁數', t.oPages + ' 頁', t.nPages + ' 頁'], ['去拿料的次數', t.oTrips + ' 趟', t.nTrips + ' 趟'], ['要用的容器', t.oCont + ' 個', t.nCont + ' 個（合併裝碗，待主廚確認）']];
+    each(rows, function (r, i) { var tr = el('tr'); each(r, function (c, j) { tr.appendChild(el(i ? 'td' : 'th', j ? 'n' : '', c)); }); tb.appendChild(tr); }); if (rows.length) s.appendChild(tb);
+    add('h4', '四種版面（上方控制列可切換）');
+    var ul = el('ul'); each(['D 逐列對照（陳靜）：影片和它的步驟排成一列，照順序自動播，正在播的那一列標黃、自動捲到畫面裡；影片下方有字幕。', 'A 圖文並排：左邊大圖或影片，右邊步驟。影片一段一段自動播，點哪一段就停在那一段重播。', 'B 分鏡格：每個動作一格，圖在上、字在下，一眼看完整頁；影片一格一格輪流播。', 'C 直排：圖、字、圖、字照順序往下排，要往下捲。最接近現有後台做得出來的樣子。'], function (x) { ul.appendChild(el('li', '', x)); }); s.appendChild(ul);
+    add('h4', '每種版面都有的');
+    var u2 = el('ul'); each(['一頁＝做完一個小成品；同一頁裡每個動作配自己的圖或影片，順序不會顛倒。', '上方看得到五個段落做到哪裡。', '拿料頁可以照「碗」或照「區域」看' + (V5 ? '。' : '，拿了就點一下打勾。'), '小教室收在下面，要看才點開；翻頁提示（請往下一頁）拿掉。', '烤箱倒數：開始後一直顯示在上方，時間到提醒去做烤熟測試（示範功能）。'], function (x) { u2.appendChild(el('li', '', x)); }); s.appendChild(u2);
+    add('h4', '現有後台做不到、要另外做的');
+    var u3 = el('ul'); each(['一頁放好幾段影片、各自對到步驟（現有後台一頁只能一支影片）。', '照碗分組的拿料頁與打勾（現有拿料頁固定一種食材一個容器）。', '段落進度、倒數計時、圖字並排不用捲。'], function (x) { u3.appendChild(el('li', '', x)); }); s.appendChild(u3);
+    var skip = []; each(M.unused, function (x) { skip.push(x + (PROTO.dropped[x] ? '（' + PROTO.dropped[x] + '）' : '')); });
+    if (skip.length) { add('h4', '沒放進流程的原始頁'); add('p', skip.join('；')); }
+    if (REWRITES.length) {   /* 12/01 許翊翔：原型改寫的文字（後台原文沒動） */
+      add('h4', '主廚改寫的文字（許翊翔 12/01；門市後台原文還沒改）');
+      var u4 = el('ul'); each(REWRITES, function (r) { u4.appendChild(el('li', '', '「' + r.t + '」改前：' + r.was + ' → 改後：' + r.now + '。' + (r.why ? '理由：' + r.why + '。' : ''))); }); s.appendChild(u4);
+    }
+    if (M.spoon) add('p', V5 ? '「量匙怎麼舀」改成拿料頁上的「平匙怎麼舀？」按鈕；第一頁只確認品項。' : '「量匙怎麼舀」改成拿料頁上的「平匙怎麼舀？」按鈕；「教學影片」「確認品項」併成第一頁。');
+    if (M.miss.length) { var w = add('p', '⚠ 原始食譜有更動，下面這些在後台找不到，原型裡會少掉：' + M.miss.join('、')); w.style.color = '#b3261e'; }
+    var f = add('p', '資料讀取時間：' + (S.at || '') + '　'); f.style.color = '#9a8a7f'; f.appendChild(btn('lk', '重新讀取', 'reload'));
+    f.lastChild.style.cssText = 'border:1px solid #eadfd3;background:#fff;border-radius:8px;padding:2px 10px;font-size:13px';
+  }
+
+
+  /* ================= 第 6 版新加的 ================= */
+  /* --- 擋下一步（會議選項）：不擋／看完影片才能下一步（曾美玲）／滑到底才能下一步（林晏綺） --- */
+  function pageVids(pg) { var a = []; if (pg && pg.kind === 'steps' && !isGal(pg)) each(pg.groups, function (g) { if (g.video && a.indexOf(g.video) < 0) a.push(g.video); }); return a; }
+  function vidSeen() { var need = pageVids(S.M.pages[S.i]), sv = S.seen[S.i] || {}, n = 0; each(need, function (x) { if (sv[x]) n++; }); return [n, need.length]; }
+  function canNext() {
+    if (!S.M || S.i === 0 || S.i >= S.M.pages.length - 1) return true;
+    if (S.gate === 'video') { var c = vidSeen(); return c[0] >= c[1]; }
+    if (S.gate === 'scroll') return !!S.scrolled[S.i];
+    return true;
+  }
+  function paintGate() {
+    var nb = $('next'), rp = $('replay'); if (!nb || !S.M) return;
+    var ok = canNext(), c = vidSeen();
+    nb.className = ok ? '' : 'gated';
+    if (!ok) nb.textContent = S.gate === 'video' ? '⏳ 看完影片才能下一步（' + c[0] + '／' + c[1] + '）' : '▼ 滑到最下面才能下一步';
+    else renderHdr();
+    if (rp) rp.className = S.gate === 'video' && c[1] && ok ? 'on' : '';
+  }
+  function flashGate() { var nb = $('next'); if (!nb) return; nb.style.transform = 'translateX(-6px)'; setTimeout(function () { nb.style.transform = 'translateX(6px)'; }, 90); setTimeout(function () { nb.style.transform = ''; }, 180); }
+  function chkScroll() {
+    var m = $('main'); if (!m || !S.M || S.scrolled[S.i]) return;
+    if (!m.scrollTop && [].some.call(m.querySelectorAll('img'), function (im) { return !im.complete; })) return;   /* 圖還沒載完先不算（載完會再檢查一次） */
+    if (m.scrollTop + m.clientHeight >= m.scrollHeight - 8) { S.scrolled[S.i] = 1; if (S.gate === 'scroll') paintGate(); }
+  }
+  function markSeen(v) {
+    if (!S.M || (v.closest && v.closest('.ov'))) return;
+    var src = v.getAttribute('data-src'); if (!src) return;
+    var sv = S.seen[S.i] = S.seen[S.i] || {}; if (sv[src]) return; sv[src] = 1; if (S.gate === 'video') paintGate();
+  }
+  document.addEventListener('ended', function (e) { if (e.target && e.target.tagName === 'VIDEO') markSeen(e.target); }, true);
+  document.addEventListener('timeupdate', function (e) {
+    var v = e.target; if (!v || v.tagName !== 'VIDEO') return;
+    var d = v.duration || 0, t = v.currentTime || 0;
+    if (d && (t >= d - 0.35 || (v._pt > d * 0.8 && t < v._pt - 1))) markSeen(v);   /* 會循環播的影片沒有 ended，看「播到尾巴又跳回開頭」 */
+    v._pt = t;
+  }, true);
+  document.addEventListener('scroll', function (e) { if (e.target && e.target.id === 'main') chkScroll(); }, true);
+  document.addEventListener('load', function (e) { if (e.target && e.target.tagName === 'IMG' && $('main') && $('main').contains(e.target)) setTimeout(chkScroll, 50); }, true);
+
+  /* --- 字幕（張薏：點一句只循環那一句；陳靜：影片下方一次一句、右邊同一句標黃） --- */
+  function ccStarts(g, v, n) {
+    var T = CC_STEP[g.title]; if (T && T.length === n) return T.slice();
+    var d = v.duration || 0, s = []; for (var i = 0; i < n; i++) s.push(d ? d * i / n : 0); return s;   /* 沒標秒數的影片：先平均分（暫定） */
+  }
+  function ccSeg(T, k, d) { var a = T[k]; if (a == null) return null; var b = 1e9; for (var j = k + 1; j < T.length; j++) if (T[j] != null) { b = T[j]; break; } return [a, Math.min(b, d || 1e9)]; }
+  function groupText(g) { return g.lines.map(function (l) { return l.runs.map(function (r) { return r.t; }).join(''); }).join(' '); }
+  function mwNote() { var w = el('div', 'mwnote'); w.appendChild(el('div', 'mwt', '⚠ 這一步用「微波爐」，不是烤箱！')); return w; }
+
+  /* --- 烤熟測試浮層（兩種計時都用：做完回到原本那一步，不用翻頁） --- */
+  function showBake() {
+    var k = S.M.keys['bake-test'], bp = S.M.pages[k]; if (!bp) { go(k); return; }
+    var s = sheet('⏰ 先做烤熟測試'); s.parentNode.className += ' bakeov';
+    s.appendChild(el('div', 'bkq', S.tmode === 'desk' ? '桌上計時器響了：先做烤熟測試，做完按最下面的按鈕回到剛剛那一步。' : '時間到了：先做烤熟測試，做完按最下面的按鈕回到剛剛那一步。'));
+    var ctr = { n: 0 };
+    each(bp.groups, function (g) {
+      var d = el('div', 'bk'), m = el('div');
+      if (g.video) { var v = mkVideo(g.video, { preload: 'auto', loop: true, controls: true }); v.src = g.video; m.appendChild(v); playV(v); }
+      else if (g.img) { var im = el('img'); im.src = g.img; im.alt = ''; m.appendChild(im); }
+      d.appendChild(m); var t = el('div', 'side'); t.appendChild(groupBody(g, ctr, false)); d.appendChild(t); s.appendChild(d);
+    });
+    s.appendChild(btn('bkdone', '✓ 熟了，回到剛剛那一步', 'bakedone'));
+    var mo = btn('lk', '還沒熟（照上面說明再烤），先關掉', 'bakemore'); mo.style.cssText = 'margin-top:8px;width:100%;padding:10px;border-radius:12px;border:1.5px solid var(--wine);background:var(--white);color:var(--wine);font-weight:700'; s.appendChild(mo);
+  }
+
+  /* --- 海報頁並排放大（陳靜）：整頁都是圖、沒有影片的推廣頁 --- */
+  function isGal(pg) { return pg.kind === 'steps' && pg.promo && pg.groups.length >= 1 && pg.groups.every(function (g) { return g.img && !g.video; }); }
+  function vGal(pg) {
+    var root = el('div', 'pg'); root.appendChild(titleEl(pg));
+    var gr = el('div', 'galv'); gr.style.gridTemplateColumns = 'repeat(' + pg.groups.length + ',minmax(0,1fr))';
+    each(pg.groups, function (g) { var f = el('figure'), im = el('img'); im.src = g.img; im.alt = ''; im.setAttribute('data-act', 'zoomimg'); f.appendChild(im); f.appendChild(el('figcaption', '', groupText(g) || g.title)); gr.appendChild(f); });
+    root.appendChild(gr); return root;
+  }
+
+  /* --- D 逐列對照（陳靜 12/4）：影片和它的步驟排成一列，照順序自動播、正在播的那列標黃並自動捲到畫面裡 --- */
+  function ccTimed(r, v, g) {
+    var cc = r.querySelector('.rcc'); if (!cc) return;
+    var lines = [].slice.call(cc.querySelectorAll('.ln')), n = lines.length; if (!n) return;
+    var rl = [].filter.call(r.querySelectorAll('.rtext .ln'), function (x) { return x.querySelector('.no'); });
+    var p = cc.querySelector('.rccp'), last = -2;
+    function upd() {
+      var T = ccStarts(g, v, n), t = v.currentTime || 0, k = -1;
+      for (var i = 0; i < n; i++) if (T[i] != null && t >= T[i] - 0.05) k = i;
+      if (k === last) return; last = k;
+      each(lines, function (x, j) { x.style.display = j === k ? '' : 'none'; });
+      each(rl, function (x, j) { x.className = x.className.replace(/ cur\b/g, '') + (j === k ? ' cur' : ''); });
+      if (p) p.textContent = (k + 1) + ' / ' + n;
+    }
+    v.addEventListener('timeupdate', upd); v.addEventListener('loadedmetadata', upd); v.addEventListener('seeked', upd); upd();
+  }
+  function vR(pg) {
+    var root = el('div', 'pg pgR'); headEls(root, pg);
+    var rows = el('div', 'rows'), ctr = { n: 0 };
+    each(pg.groups, function (g, gi) {
+      var r = el('div', 'row'); r.setAttribute('data-act', 'row'); r.setAttribute('data-v', gi);
+      var t = el('div', 'rtext'); t.appendChild(groupBody(g, ctr, false));
+      if (g.video || g.img) {
+        var m = el('div', 'rmedia');
+        if (g.video) m.appendChild(mkVideo(g.video, { preload: 'metadata' }));
+        else { var im = el('img', 'rimg'); im.src = g.img; im.alt = ''; m.appendChild(im); }
+        m.appendChild(zoomBtn(g.video || g.img, !!g.video));
+        if (!g.video && /微波/.test(groupText(g))) { var lw = el('div', 'rleft'); lw.appendChild(m); lw.appendChild(mwNote()); r.appendChild(lw); }
+        else if (g.video) {
+          var cl = [].filter.call(t.querySelectorAll('.ln'), function (x) { return x.querySelector('.no'); });
+          if (cl.length) { var lw2 = el('div', 'rleft'); lw2.appendChild(m); var cc = el('div', 'rcc'); each(cl, function (x, k) { var c = x.cloneNode(true); if (k) c.style.display = 'none'; cc.appendChild(c); }); if (cl.length > 1) cc.appendChild(el('div', 'rccp', '1 / ' + cl.length)); lw2.appendChild(cc); r.appendChild(lw2); }
+          else r.appendChild(m);
+        } else r.appendChild(m);
+      } else r.className += ' nomedia';
+      each(g.tips, function (tp) { var p = el('div', 'rtip'); p.appendChild(document.createTextNode('💡 ')); runsTo(p, tp); t.appendChild(p); });   /* 小教室直接顯示 */
+      r.appendChild(t); rows.appendChild(r);
+    });
+    if (!pg.groups.some(function (g) { return g.video || g.img; })) rows.className += ' allnm';
+    else {
+      var rl = [].slice.call(rows.children);
+      for (var i = rl.length - 1; i > 0; i--) {
+        var a = rl[i - 1], b = rl[i];
+        if (!/nomedia/.test(a.className) && !/nomedia/.test(b.className)) continue;
+        var ar = el('div', 'rarrow'); ar.appendChild(el('div', 'rag'));
+        var bx = el('div', 'rab'); bx.appendChild(el('span', 'rai', '▼')); bx.appendChild(el('span', '', '做完上面，接著繼續')); bx.appendChild(el('span', 'rai', '▼'));
+        ar.appendChild(bx); rows.insertBefore(ar, b);
+      }
+    }
+    root.appendChild(rows);
+    if (pg.timer) root.appendChild(timerBox());
+    return root;
+  }
+  function startR(pg) {
+    var main = $('main'), rows = [].slice.call(main.querySelectorAll('.row')), med = [], st = { cur: -1, first: true, tm: 0 }; S.mc = st;
+    each(rows, function (r, i) {
+      var v = r.querySelector('video'); if (v || r.querySelector('img.rimg')) med.push(i);
+      if (v) { v.src = v.getAttribute('data-src') + '#t=0.1'; ccTimed(r, v, pg.groups[i]); }
+    });
+    function seen(r) {
+      var mr = main.getBoundingClientRect(), rr = r.getBoundingClientRect();
+      if (rr.top >= mr.top && rr.bottom <= mr.bottom) return;
+      var top = rr.top - mr.top + main.scrollTop - 8;
+      try { main.scrollTo({ top: top, behavior: 'smooth' }); } catch (e) { main.scrollTop = top; }
+    }
+    function next() { if (st.dead || med.length < 2) return; act(med[(med.indexOf(st.cur) + 1) % med.length]); }
+    function act(k, byUser) {
+      if (st.dead || k == null || k < 0 || k >= rows.length) return;
+      clearTimeout(st.tm); st.cur = k;
+      each(rows, function (r, j) {
+        var on = j === k && rows.length > 1; r.className = r.className.replace(/ on\b/g, '') + (on ? ' on' : '');
+        var v = r.querySelector('video'); if (v && j !== k) { try { v.pause(); } catch (e) { } }
+      });
+      var v = rows[k].querySelector('video');
+      if (v) {
+        v.loop = med.length < 2; v.onended = v.loop ? null : next;
+        try { v.currentTime = 0; } catch (e) { }
+        v.onerror = function () { if (st.dead || v._retry) return; v._retry = 1; setTimeout(function () { if (!st.dead) { v.src = v.getAttribute('data-src'); v.load(); if (st.cur === k) playV(v); } }, 1500); };
+        playV(v);
+      }   /* 照片列不自動換（曾美玲）：客人點下一列或等前一段影片播完 */
+      if (!st.first || byUser) seen(rows[k]); st.first = false;
+    }
+    st.act = act;
+    if (med.length) act(med[0]);
+  }
+
+  /* --- 拿料頁照區域（陳靜的區域格＋區域照片、許翊翔的「① 先拿容器」與 A、B、C 字母、張薏的打勾、區域之間的路線箭頭） --- */
+  function zoneOrder(all) { var ids = AREA_ORDER.slice(); each(all, function (it) { if (ids.indexOf(it.a) < 0) ids.push(it.a); }); return ids.filter(function (a) { return all.some(function (it) { return it.a === a; }); }); }
+  function zRow(pi, it, b) {
+    var key = pi + ':' + it.n + '|' + it.q + '|' + (it.bowl || '');
+    var r = btn('zi chk6' + (S.got[key] ? ' got' : ''), null, 'got6', key);
+    r.appendChild(el('span', 'cb'));
+    if (b) r.appendChild(el('span', 'lt ' + (b.items.length > 1 ? 'mg' : 'one'), b.letter)); else r.appendChild(el('span', 'bi bis bi-tool', '器具'));
+    if (b && b.items.length > 1) r.appendChild(el('span', 'ord', ORD.charAt(it.ord - 1)));
+    var nm = el('span', 'nm', it.n); r.appendChild(nm);
+    if (b && b.items.length > 1) r.appendChild(el('span', 'act2', actTxt(it, it.ord - 1)));
+    r.appendChild(el('span', 'q', qtyTxt(it.q, it.u)));
+    return r;
+  }
+  function vPickZ(pg, pi) {
+    var root = el('div', 'pg pick pickR'), sg = S.M.stages[pg.stage];
+    var h = el('h2', 'ptitle', pg.ptitle ? pg.title : '先拿齊這一段要用的'); h.appendChild(el('small', '', sg.no + ' ' + sg.name + '・這一趟 ' + pg.all.length + ' 樣'));
+    var spoon = false; each(pg.all, function (it) { if (/匙/.test(it.u)) spoon = true; });
+    if (spoon && S.M.spoon) h.appendChild(btn('spb', '🥄 平匙怎麼舀？點我看', 'spoon'));
+    root.appendChild(h);
+    var flow = [];
+    if (pg.ptitle) { for (var k2 = pi + 1; k2 <= sg.last; k2++) { var p2 = S.M.pages[k2]; if (p2.kind === 'pick' || p2.inline) break; if (p2.kind === 'steps' && !p2.promo) flow.push(p2.title); } }
+    else for (var k = sg.first; k <= sg.last; k++) { var p = S.M.pages[k]; if (p.kind === 'steps' && !p.promo) flow.push(p.title); }
+    if (flow.length) root.appendChild(el('div', 'flow', (pg.ptitle ? '拿完接著做：' : '這一段要做：') + flow.join(' → ')));
+    var gc = getCont(pg.bowls, pg.tools); if (gc) root.appendChild(gc);
+    var bmap = {}; each(pg.bowls, function (b) { bmap[b.letter] = b; });
+    var rest = pg.all.filter(function (it) { return it.bowl; }).concat(notBowl(pg.tools, pg.bowls));
+    var ids = zoneOrder(rest);
+    var hh = el('div', 'pkh'); hh.appendChild(document.createTextNode((gc ? '② ' : '') + '照箭頭一區一區拿' + (ids.length > 1 ? '（' + ids.length + ' 區）' : '') + '，拿到一樣點一下打勾　'));
+    var gb = el('span', 'gotbar'); gb.id = 'gotCnt'; hh.appendChild(gb); root.appendChild(hh);
+    var zg = el('div', 'zg6');
+    each(ids, function (a, zi) {
+      if (zi) { var ar = el('div', 'zarr'); ar.appendChild(el('span', '', '➜')); zg.appendChild(ar); }
+      var its = rest.filter(function (it) { return it.a === a; }), done = {};
+      its.sort(function (x, y) { return (x.bowl ? 0 : 1) - (y.bowl ? 0 : 1) || (x.bowl < y.bowl ? -1 : x.bowl > y.bowl ? 1 : 0) || (x.ord || 0) - (y.ord || 0); });
+      var c = el('div', 'zc'), zh = el('div', 'zh2'); zh.appendChild(el('span', 'zno', String(zi + 1))); zh.appendChild(el('span', '', areaName(a))); paintArea(zh, a); c.appendChild(zh);
+      var img = ((S.data.areas || {})[a] || {}).img;
+      if (img) { var ph = el('div', 'zph'); ph.setAttribute('data-act', 'zoom'); ph.setAttribute('data-v', abs(img)); ph.setAttribute('data-k', 'i'); var pim = el('img'); pim.src = abs(img); pim.alt = areaName(a); ph.appendChild(pim); ph.appendChild(el('span', 'zphz', '🔍 點照片放大')); c.appendChild(ph); }
+      var body = el('div', 'zbody');
+      each(its, function (it) {
+        var b = it.bowl ? bmap[it.bowl] : null;
+        if (b && b.items.length > 1 && b.items.every(function (x) { return x.a === a; })) {
+          if (done[b.letter]) return; done[b.letter] = 1;
+          var g = el('div', 'zgrp'), gh = el('div', 'zgh'); gh.appendChild(el('span', 'lt mg', b.letter));
+          gh.appendChild(el('span', '', b.kind === 'c1' || b.kind === 'c2' ? '這 ' + b.items.length + ' 樣裝同一個' + b.name : '這 ' + b.items.length + ' 樣直接裝進' + b.name));
+          g.appendChild(gh); if (b.tip) g.appendChild(el('div', 'ztip', '⚖️ ' + b.tip));
+          each(b.items, function (x) { g.appendChild(zRow(pi, x, b)); });
+          body.appendChild(g); return;
+        }
+        body.appendChild(zRow(pi, it, b));
+        if (b && b.tip && !done['t' + b.letter]) { done['t' + b.letter] = 1; body.appendChild(el('div', 'ztip', '⚖️ ' + b.tip)); }   /* 單獨一碗的提示也要看得到（例：擠花袋套在杯子裡） */
+      });
+      c.appendChild(body); zg.appendChild(c);
+    });
+    root.appendChild(zg);
+    if (pg.bowls.length) { var lg = []; each(pg.bowls, function (b) { lg.push(b.letter + '＝' + b.name + (b.items.length > 1 ? '（裝 ' + b.items.length + ' 樣，照 ①② 順序）' : '')); }); root.appendChild(el('div', 'flow', '字母＝裝進哪個容器：' + lg.join('、'))); }
+    return root;
+  }
+  function fitZph() {   /* 陳靜：拿料頁塞不下一個畫面時，只縮最長那一格的區域照片（最小 90px） */
+    var main = $('main'), ph = [].slice.call(main.querySelectorAll('.zph')); if (!ph.length) return;
+    function step() {
+      for (var guard = 0; guard < 80; guard++) {
+        if (main.scrollHeight - main.clientHeight <= 1) return;
+        var best = null, bh = 0;
+        each(ph, function (p) { var c = p.parentNode, ch = c.getBoundingClientRect().height, h = p.getBoundingClientRect().height; if (h > 90 && ch > bh) { bh = ch; best = p; } });
+        if (!best) return;
+        best.style.height = Math.max(90, best.getBoundingClientRect().height - 8) + 'px';
+      }
+    }
+    each(ph, function (p) { var im = p.querySelector('img'); if (im && !im.complete) im.addEventListener('load', function () { step(); }); });
+    step();
+  }
+  /* ================= 換頁 ================= */
+  function render() {
+    stopMedia(); closeOv();
+    var pg = S.M.pages[S.i], main = $('main'); main.innerHTML = '';
+    var node = pg.kind === 'cover' ? vCover(pg) : pg.kind === 'pick' ? (S.pick === 'zone' ? vPickZ(pg, S.i) : vPick(pg, S.i)) : pg.kind === 'done' ? vDone() : isGal(pg) ? vGal(pg) : (S.layout === 'D' ? vR(pg) : S.layout === 'B' ? vB(pg) : S.layout === 'C' ? vC(pg) : vA(pg));
+    main.appendChild(node); main.scrollTop = 0;
+    renderHdr(); paintGot(); paintTimer(); if (!PIN) ssSet('rp:i6', String(S.i));
+    startMedia(pg); paintGate(); setTimeout(chkScroll, 300);
+  }
+  function go(i) { i = Math.max(0, Math.min(S.M.pages.length - 1, i)); if (i === S.i) return; S.i = i; render(); }
+  function goNext() { if (!canNext()) { flashGate(); return; } go(S.i + 1); }
+  function ready(data) {
+    S.data = data; S.M = build(data);
+    var i = PIN ? 0 : Number(ssGet('rp:i6')), pq = Q.p != null ? Q.p : OPT6.p;
+    if (pq != null) { i = Number(pq); if (isNaN(i)) { i = 0; each(S.M.pages, function (p, k) { if (!i && p.title === pq) i = k; }); } }
+    S.i = i > 0 && i < S.M.pages.length ? i : 0;
+    S.tp = -1; each(S.M.pages, function (p, k) { if (S.tp < 0 && p.timer) S.tp = k; });
+    shell(); renderBar(); render(); tick();
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-act]'); if (!t) return;
+    var a = t.getAttribute('data-act'), v = t.getAttribute('data-v');
+    if (a === 'close') { if (e.target === t || t.className === 'xb') closeOv(); return; }
+    if (a === 'reload') { closeOv(); load(true); return; }
+    if (!S.M) return;
+    if (a === 'next') goNext();
+    else if (a === 'prev') go(S.i - 1);
+    else if (a === 'go') { closeOv(); go(Number(v)); }
+    else if (a === 'stage') { var si = Number(v); go(si < 0 ? 0 : S.M.stages[si].first); }
+    else if (a === 'ver') { var u = location.pathname + (v === '5' ? '?v=5' : ''); location.href = u; }
+    else if (a === 'lay') { S.layout = v; save6('layout', v); renderBar(); render(); }
+    else if (a === 'pk') { S.pick = v; save6('pick', v); renderBar(); render(); }
+    else if (a === 'gate') { S.gate = v; save6('gate', v); renderBar(); paintGate(); chkScroll(); }
+    else if (a === 'tmode') { S.tmode = v; save6('timer', v); S.timer = null; S.baked = false; renderBar(); paintTimer(); tick(); }
+    else if (a === 'replay') render();
+    else if (a === 'cc') { e.stopPropagation(); if (S.mc && S.mc.loopLine) S.mc.loopLine(v); }
+    else if (a === 'row') { if (S.mc && S.mc.act) S.mc.act(Number(v), true); }
+    else if (a === 'got6') { S.got[v] = !S.got[v]; t.className = 'zi chk6' + (S.got[v] ? ' got' : ''); paintGot(); }
+    else if (a === 'bakedone') { S.baked = true; S.timer = null; closeOv(); tick(); paintTimer(); }
+    else if (a === 'bakemore') { closeOv(); }
+    else if (a === 'hidebar') { S.bar = false; renderBar(); }
+    else if (a === 'showbar') { S.bar = true; renderBar(); }
+    else if (a === 'info') showInfo();
+    else if (a === 'mine') showMine();
+    else if (a === 'list') showList();
+    else if (a === 'spoon') showSpoon();
+    else if (a === 'zoom') { e.stopPropagation(); zoom(v, t.getAttribute('data-k') === 'v'); }
+    else if (a === 'zoomimg') { e.stopPropagation(); zoom(t.getAttribute('src'), false); }
+    else if (a === 'grp') { if (S.mc && S.mc.show) S.mc.show(Number(v), true); }
+    else if (a === 'pan') { if (S.mc && S.mc.pan) S.mc.pan(Number(v)); }
+    else if (a === 'got') { S.got[v] = !S.got[v]; t.className = 'it' + (S.got[v] ? ' got' : ''); paintGot(); }
+    else if (a === 'tstart') { var pg = S.M.pages[S.i]; S.timer = { end: Date.now() + Number(v) * 1000, label: pg.timer.label, go: S.M.keys[pg.timer.go] }; paintTimer(); tick(); }
+    else if (a === 'tstop') { S.timer = null; paintTimer(); tick(); }
+    else if (a === 'tgo') { if (S.tmode === 'desk') showBake(); else { var tm = S.timer; if (tm && Date.now() >= tm.end) showBake(); } }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!S.M || (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) return;
+    if (e.key === 'ArrowRight') goNext(); else if (e.key === 'ArrowLeft') go(S.i - 1); else if (e.key === 'Escape') closeOv();
+  });
+  var tx = 0, ty = 0;
+  document.addEventListener('touchstart', function (e) { var t = e.changedTouches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!S.M || document.querySelector('.ov') || !(e.target.closest && e.target.closest('#main'))) return;
+    var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 45) { if (dx < 0) goNext(); else go(S.i - 1); }
+  }, { passive: true });
+  var lastWide = wide(), rz = 0;
+  window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { if (S.M && wide() !== lastWide) { lastWide = wide(); render(); } }, 200); });
+  setInterval(tick, 500);
+
+  function start() {
+    if (S.cand) lsSet('tr:tpw', S.cand);
+    S.layout = opt('layout', 'A', ['A', 'B', 'C', 'D']);
+    S.pick = opt('pick', 'zone', ['zone', 'bowl']);         /* 照區域為預設（張薏、陳靜、林晏綺都改成照區域） */
+    S.gate = opt('gate', 'none', ['none', 'video', 'scroll']);
+    S.tmode = opt('timer', 'desk', ['desk', 'tablet']);
+    S.embed = (Q.embed || OPT6.embed) == '1'; if (S.embed) { S.bar = false; document.documentElement.className += ' embed'; }
+    load(false);
+  }
+  if (window.__tablet_i18nAuthed) start(); else window.__tablet_i18nStartApp = start;
+})();
+</script>
+</body>
+</html>
