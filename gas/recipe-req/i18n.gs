@@ -1046,6 +1046,7 @@ function i18nListData_() {
     return o;
   }).filter(Boolean);
   try { var cm = i18nListCats_(out); if (cm) out.forEach(function (o) { o.cats = cm[o.id] || []; }); } catch (e) { /* 類別讀不到 → 不帶 cats，平板照舊不分類（不會變空白） */ }
+  try { var bm = i18nListBrands_(out); if (bm) out.forEach(function (o) { o.brands = bm[o.id] || []; }); } catch (e) { /* 店別讀不到 → 不帶 brands，平板照舊全部列出（不會變空白） */ }
   return { data: { at: now_(), items: out } };
 }
 /* ---------------- 平板清單的「類別」（2026-11-24 經營者：「應該要用類別分類來顯示，不然一次出現 92 個食譜在一個語言中，太多，不容易找到要使用的食譜」） ----------------
@@ -1104,6 +1105,58 @@ function i18nListCats_(items) {
   if (s.length < 90000) c.put(key, s, 21600);
   return m;
 }
+/* ---------------- 平板清單的「店別（品牌）」（2026-12-04 經營者：「讓各店選擇自己的店別，好讓他們的客人直接看到該店的特定食譜」） ----------------
+   清單每支多帶 brands＝後台「店別」欄（目前只有品牌層級：自己做、吳寶春自己做、體驗中心專用、自己做海外備用）；平板頁依選的店號過濾（1～10 自己做、11～12 吳寶春自己做）。
+   來源同類別：🧬 食譜演化表 recipe_lineage 的 store 欄。找法同 i18nCatsCompute_：①這支自己的店別 ②英文食譜「英文名｜中文名」→ 同名台灣中文食譜（啟用中優先）③同一款的台灣中文啟用中食譜。
+   都找不到 → []（平板不過濾這支，照舊列出）。 */
+function i18nBrandsCompute_(rows, items) {
+  var byId = {}, byName = {}, byKuan = {};
+  var split = function (s) { return String(s || '').split('、').map(function (x) { return x.trim(); }).filter(Boolean); };
+  rows.forEach(function (r) {
+    var id = String(r.recipe_id || '').toLowerCase(); if (!id) return;
+    var o = { b: split(r.store), on: r.status === 'Active', kuan: String(r.kuan || '') };
+    byId[id] = o;
+    if (r.region !== '台灣' || r.lang !== '繁體中文' || !o.b.length) return;
+    var nk = i18nCatNameKey_(r.name);
+    (byName[nk] = byName[nk] || []).push(o);
+    if (o.on && o.kuan) (byKuan[o.kuan] = byKuan[o.kuan] || []).push(o);
+  });
+  var union = function (list) {
+    var act = list.filter(function (o) { return o.on; }), use = act.length ? act : list, seen = {}, out = [];
+    use.forEach(function (o) { o.b.forEach(function (c) { if (!seen[c]) { seen[c] = 1; out.push(c); } }); });
+    return out;
+  };
+  var m = {};
+  items.forEach(function (it) {
+    var id = String(it.id || '').toLowerCase(), me = byId[id], segs = String(it.name || '').split('｜');
+    var zhName = segs.length > 1 ? segs.slice(1).join('｜') : segs[0];
+    var b = me && me.b.length ? me.b.slice() : [];
+    if (!b.length && byName[i18nCatNameKey_(zhName)]) b = union(byName[i18nCatNameKey_(zhName)]);
+    if (!b.length && me && me.kuan && byKuan[me.kuan]) b = union(byKuan[me.kuan]);
+    m[id] = b;
+  });
+  return m;
+}
+function i18nListBrands_(items) {
+  var c = CacheService.getScriptCache(), key = 'i18n:brands:' + i18nHash_(i18nProp_('LG_DATE') + '|' + items.map(function (x) { return x.id + '~' + x.name; }).join('|'));
+  var hit = c.get(key); if (hit) { try { return JSON.parse(hit); } catch (e) { } }
+  var sh = ss_().getSheetByName(LG_TAB); if (!sh || sh.getLastRow() < 2) return null;
+  var v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getDisplayValues(), H = v[0];
+  var rows = v.slice(1).map(function (r) { var o = {}; H.forEach(function (h, i) { o[h] = r[i]; }); return o; });
+  var m = i18nBrandsCompute_(rows, items), s = JSON.stringify(m);
+  if (s.length < 90000) c.put(key, s, 21600);
+  return m;
+}
+/* 唯讀檢查（投遞通行碼 wkey）：平板清單每種店別組合幾支、1～10 店／11～12 店各看得到幾支、哪幾支沒有店別（Claude Code 驗證用，不寫任何東西） */
+function i18nBrandsCheck_(p) {
+  i18nWriteKey_(p);
+  var items = i18nListData_().data.items, c = {}, miss = [];
+  items.forEach(function (o) { var k = (o.brands || []).join('+') || '(空)'; c[k] = (c[k] || 0) + 1; if (!o.brands || !o.brands.length) miss.push(o.name); });
+  var see = function (b) { return items.filter(function (o) { return !o.brands || !o.brands.length || o.brands.indexOf(b) >= 0; }).length; };
+  return { data: { total: items.length, combos: c, s1to10: see('自己做'), s11to12: see('吳寶春自己做'), miss: miss.slice(0, 20) } };
+}
+ACTIONS.i18nBrandsCheck = function (p) { return i18nBrandsCheck_(p); };
+NOAUTH.i18nBrandsCheck = 1;
 /* 譯文裡的品名（「在地名｜中文名」取前段）；快取 6 小時，核准或原文改了 ver 會換 */
 function i18nTrName_(sh, r, ver) {
   var c = CacheService.getScriptCache(), k = 'i18n:tn:' + r.key + '|' + ver, hit = c.get(k);
