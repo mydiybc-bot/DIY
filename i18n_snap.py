@@ -18,6 +18,8 @@ GAS 每次要當場讀試算表、組內容（約 5 秒），而 Google 帳號�
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import re
@@ -26,6 +28,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from storage_paths import atomic_write_json, data_dir
@@ -225,6 +228,132 @@ def _snap(body: dict) -> tuple[int, dict]:
     return 400, {"ok": False, "msg": "不認得的動作"}
 
 
+# ---------------- 📷 各店取放區照片（2026-12-04 經營者：「每家店發展食材，耗材，器模具的位置有些不同，我想提供照片給客人看」→ 先拍取放區） ----------------
+# 存在本伺服器硬碟 TRAINING_DATA_DIR/i18n_snap/photos/：{店號}_{取放區id}.jpg＋photos.json（誰拍、拍攝日期、上傳時間、版本）；
+# 換照片時舊的那張搬到 photos/old/（每格留最近 3 張，拍錯可以找回）。都要平板密碼（店長、店員用同一組）。
+#   /api/i18n/photos     {tpw, s?}                   → {areas, items}（s 空白＝12 店全部，給總覽用；不含照片本身）
+#   /api/i18n/photo      {tpw, s, a}                 → {s, a, ver, at, who, shot, size, b64}
+#   /api/i18n/photo-put  {tpw, s, a, who, shot, b64} → 存照片（只收 JPEG、≤ 600KB；前端先縮到 300KB 內）
+PHOTO_AREAS = (   # 後台取放區（id 照後台；「請向店員拿取」不用拍）
+    ("5e1bd8a2-04b1-457a-8638-fef023c223f3", "洞洞牆區"),
+    ("c1b9eaae-f1f0-4152-8392-d45507cbafa1", "洞洞牆下方或蛋櫃區"),
+    ("5c1f4ecf-2b35-45aa-bc7d-a2cd7710b405", "冰箱區"),
+    ("e796c6da-1b35-4a0a-8f9d-78e7619ad5ed", "模具區"),
+    ("f7b9b79a-448f-44d1-8154-979dcaf68fed", "烘烤區"),
+    ("971ea9b5-095b-4fe8-a29e-fce186544e21", "飲料區"),
+)
+_AREA_IDS = {a for a, _ in PHOTO_AREAS}
+PHOTO_MAX = 600 * 1024
+PHOTO_KEEP_OLD = 3
+_TW = timezone(timedelta(hours=8))
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_PHOTO_IDX: dict | None = None   # 's|a' → {s, a, ver, at, who, shot, size}
+
+
+def _photo_dir() -> Path:
+    d = _dir() / "photos"
+    (d / "old").mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _photo_idx() -> dict:
+    global _PHOTO_IDX
+    with _LOCK:
+        if _PHOTO_IDX is None:
+            try:
+                _PHOTO_IDX = json.loads((_photo_dir() / "photos.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                _PHOTO_IDX = {}
+        return _PHOTO_IDX
+
+
+def _photo_args(body: dict) -> tuple[int, str]:
+    try:
+        s = int(str(body.get("s") or "0").strip())
+    except ValueError:
+        s = 0
+    a = str(body.get("a") or "").strip().lower()
+    if not 1 <= s <= 12:
+        raise LookupError("店號不對（1～12）")
+    if a not in _AREA_IDS:
+        raise LookupError("取放區不對")
+    return s, a
+
+
+def _photos(body: dict) -> tuple[int, dict]:
+    ok, msg = _check_pw(body.get("tpw"))
+    if not ok:
+        return _auth_fail("photoList", ok, msg)
+    s = str(body.get("s") or "").strip()
+    with _LOCK:
+        items = [dict(v) for v in _photo_idx().values() if not s or str(v.get("s")) == s]
+    items.sort(key=lambda x: (int(x["s"]), x["a"]))
+    return 200, {"ok": True, "act": "photoList", "data": {"areas": [{"a": a, "name": n} for a, n in PHOTO_AREAS], "items": items}}
+
+
+def _photo(body: dict) -> tuple[int, dict]:
+    ok, msg = _check_pw(body.get("tpw"))
+    if not ok:
+        return _auth_fail("photoGet", ok, msg)
+    try:
+        s, a = _photo_args(body)
+    except LookupError as e:
+        return 400, {"ok": False, "act": "photoGet", "msg": str(e)}
+    with _LOCK:
+        meta = _photo_idx().get(f"{s}|{a}")
+        p = _photo_dir() / f"{s}_{a}.jpg"
+        raw = p.read_bytes() if meta and p.exists() else None
+    if not raw:
+        return 404, {"ok": False, "act": "photoGet", "code": "nophoto", "msg": "這家店這一區還沒有照片"}
+    return 200, {"ok": True, "act": "photoGet", "data": dict(meta, b64=base64.b64encode(raw).decode("ascii"))}
+
+
+def _photo_put(body: dict) -> tuple[int, dict]:
+    ok, msg = _check_pw(body.get("tpw"))
+    if not ok:
+        return _auth_fail("photoPut", ok, msg)
+    try:
+        s, a = _photo_args(body)
+    except LookupError as e:
+        return 400, {"ok": False, "act": "photoPut", "msg": str(e)}
+    who = re.sub(r"\s+", " ", str(body.get("who") or "")).strip()[:20]
+    if not who:
+        return 400, {"ok": False, "act": "photoPut", "msg": "請填拍照的人"}
+    shot = str(body.get("shot") or "").strip()
+    if not _DATE_RE.match(shot):
+        return 400, {"ok": False, "act": "photoPut", "msg": "拍攝日期格式不對"}
+    try:
+        raw = base64.b64decode(str(body.get("b64") or ""), validate=True)
+    except (ValueError, binascii.Error):
+        return 400, {"ok": False, "act": "photoPut", "msg": "照片資料壞了，請重拍"}
+    if not raw.startswith(b"\xff\xd8\xff"):
+        return 400, {"ok": False, "act": "photoPut", "msg": "只收 JPG 照片"}
+    if len(raw) > PHOTO_MAX:
+        return 400, {"ok": False, "act": "photoPut", "msg": "照片太大（超過 600KB）"}
+    d = _photo_dir()
+    with _LOCK:
+        idx = _photo_idx()
+        k = f"{s}|{a}"
+        cur = d / f"{s}_{a}.jpg"
+        old = idx.get(k)
+        if old and cur.exists():   # 舊照片留底（每格留最近 3 張）
+            cur.replace(d / "old" / f"{s}_{a}_{old.get('ver', 'x')}.jpg")
+            olds = sorted((d / "old").glob(f"{s}_{a}_*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for p in olds[PHOTO_KEEP_OLD:]:
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+        tmp = d / f".tmp_{s}_{a}.jpg"
+        tmp.write_bytes(raw)
+        tmp.replace(cur)
+        meta = {"s": s, "a": a, "ver": hashlib.sha256(raw).hexdigest()[:12], "at": datetime.now(_TW).strftime("%Y-%m-%d %H:%M"),
+                "who": who, "shot": shot, "size": len(raw)}
+        idx[k] = meta
+        atomic_write_json(d / "photos.json", idx)
+    return 200, {"ok": True, "act": "photoPut", "data": meta}
+
+
 def handle(path: str, raw: bytes) -> tuple[int, dict]:
     try:
         body = json.loads((raw or b"{}").decode("utf-8") or "{}")
@@ -239,6 +368,12 @@ def handle(path: str, raw: bytes) -> tuple[int, dict]:
             return _get(body)
         if path == "/api/i18n/snap":
             return _snap(body)
+        if path == "/api/i18n/photos":
+            return _photos(body)
+        if path == "/api/i18n/photo":
+            return _photo(body)
+        if path == "/api/i18n/photo-put":
+            return _photo_put(body)
     except Exception as e:  # noqa: BLE001  任何意外都回 500，平板會改問 GAS
         return 500, {"ok": False, "code": "err", "msg": "伺服器錯誤：" + str(e)[:120]}
     return 404, {"ok": False, "msg": "找不到這個網址"}

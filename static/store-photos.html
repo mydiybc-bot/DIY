@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<!-- 2026-12-04 新建「📷 取放區照片」（多店食譜第 2 段）。經營者：「每家店發展食材，耗材，器模具的位置有些不同，我想提供照片給客人看，但是每家店的照片不同，所以得要分別處理」→「先拍取放區」。
+     店長／店員用手機或店內平板開這頁 → 選自己的店（網址 ?s=店號，跟平板食譜同一個記憶 tr:store）→ 6 個取放區各拍一張 → 上傳。
+     照片存在訓練站伺服器硬碟（i18n_snap.py：/api/i18n/photos、/api/i18n/photo、/api/i18n/photo-put），換照片時舊的留最近 3 張。
+     密碼＝平板密碼（權限中心 tablet_i18n，閘門跟平板食譜同一段）。照片在瀏覽器先縮成長邊 1280、300KB 以內的 JPG 再送。
+     「12 店總覽」看哪幾格還沒拍、哪幾張超過 90 天該重拍。第 3 段才把照片接到平板食譜的取料畫面。 -->
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<script>
+/* ===== IME-GUARD（2026-10-17 晚，經營者：新品申請表的搜尋框打不出中文，「全部測試、確保正常」）=====
+   病因：注音／倉頡選字時，每按一個鍵瀏覽器就送一次 input；各分頁的 oninput 一收到就重畫，把正在選字的輸入框換掉。
+   做法（整頁共用，不用逐一改各分頁）：
+   ①選字中（compositionstart～compositionend，或事件帶 isComposing）的 input／keydown／keyup 在最外層攔下，各分頁的程式收不到
+   ②選完字（compositionend）補送一次 input，各分頁照常收到「最後打好的字」
+   ③window.__ime.on＝現在是否在選字；有延遲重畫的地方（例：BOM 搜尋 250ms 後重畫）重畫前先看它，選字中就不重畫 */
+window.__ime=(function(){
+  var st={on:false};
+  function isTyping(t){return t&&(t.tagName==='TEXTAREA'||(t.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|file|range|color|date|time|datetime-local|month|week|hidden|image|reset)$/i.test(t.type||'')))}
+  document.addEventListener('compositionstart',function(e){if(isTyping(e.target))st.on=true},true);
+  document.addEventListener('compositionend',function(e){st.on=false;var t=e.target;if(!isTyping(t))return;
+    setTimeout(function(){try{t.dispatchEvent(new Event('input',{bubbles:true}))}catch(_){}},0)},true);
+  ['input','keydown','keyup','keypress'].forEach(function(type){
+    document.addEventListener(type,function(e){if(!isTyping(e.target))return;
+      if(type==='input'&&st.on&&!e.isComposing&&e.inputType&&!/Composition/.test(e.inputType))st.on=false;   /* 保險：選字被取消、沒收到 compositionend → 一般打字照常 */
+      if(e.isComposing||st.on||(type!=='input'&&e.keyCode===229))e.stopImmediatePropagation()},true)});
+  document.addEventListener('focusout',function(e){if(isTyping(e.target))st.on=false},true);
+  window.addEventListener('blur',function(){st.on=false});
+  return st;
+})();
+</script>
+<!-- 2026-10-17 全站中文輸入保護：上面這段 IME-GUARD 與 dashboard-recipe.html 一字不差（檢查：python3 tools/check_ime_guard.py）。要改就全站一起改，不要只改一頁。 -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>取放區照片｜自己做烘焙聚樂部</title>
+<script>
+/* ===== AUTH-CORE v3 BEGIN（權限中心連線核心；v2＝2026-10-02 待處理事項 1002 #3，v3＝2026-11-18 密碼重建第 2 段）=====
+   全站共用（hub、各儀表板、admin-auth、決策中心、費用申請…），本段一字不差；要改就全部一起改，改完跑比對（見 auth-center skill）。
+   ① 驗證自動重試：第 1 發 6 秒沒回 → 並行補第 2 發；14 秒再補第 3 發；某一發被 Google 回 404／伺服器錯 → 0.7 秒後補下一發。
+      先回來的有效答案為準，晚到的自動丟掉；每按一次最多 3 發、最多等 32 秒。
+      「密碼錯誤／已停用／查無／嘗試次數過多」是明確答案 → 立刻停，不再補發（防暴力鎖定 15 次／10 分鐘）。
+   ② 預熱：閘門一出現先 ping（全站含其他分頁 90 秒只敲一次，__auth_ping_ts），8 秒沒回應或失敗再補一次。
+   ③ 儲存：登入紀錄寫不進去（瀏覽器空間被暫存塞滿）→ 先刪各儀表板「可重抓的暫存」（從最大的刪起）再寫；
+      還是不行 → 改存這個分頁（sessionStorage）→ 再不行只放行這一次。登入、草稿、設定一律不刪。
+   ④ 2026-10-15 多帳號修正：每一發先用 fetch 且不帶 Google cookie（credentials:'omit'）讀回應。
+      Chrome 同時登入多個 Google 帳號時，<script>（JSONP）一定帶 cookie → Google 轉到 /macros/u/1/… 回 503 → 登入失敗。
+      權限中心回的是 callback({...})（有 CORS），剝掉外層取 JSON；fetch 本身出錯（CORS 被擋、網路）才改走原本的 JSONP。
+   ⑤ v3 登入一次整站通行：login(密碼) → 權限中心認出身分、發「通行證」（一串簽過章的字，不含密碼），存在 localStorage dash_pass（可同時有幾張）。
+      各頁閘門先看有沒有能開這一頁的通行證（pass／can），有就不問密碼；後端要驗密碼的地方把通行證（token）當密碼送即可。
+      recheck＝每張通行證每小時最多回權限中心問一次還有沒有效；只有明確回「已失效」（密碼換了、停用）才收掉，連不上不動。
+      logout＝登出這台裝置（通行證＋各頁登入紀錄＋各系統自己記的登入；平板外語食譜留著）。
+      權限中心被退回舊版（login 回 unknown action）→ 自動改走原本的 verify，只記這一頁。
+   緊急繞過格式不變：localStorage dash_auth_<id> = {exp}；hub_unlocked = 時間戳。 */
+(function(){
+  if (window.__dashAuth) return;
+  var AUTH_API = 'https://script.google.com/macros/s/AKfycbyQ9LWY74Ix8VBe1gDoMdSF5eH74ratL7_f0EUUHi37IH3bXhkIJMx4WB2I-c-MLsWtLQ/exec';
+  var CACHE_RE = /^(dpc:|pnlc1:)|^(pos_cache_v2|resv_pos_net_v1|resv_revisit_monthly_v1|dec_bundle_v1)$/;   /* 只列可重抓的暫存 */
+  var FINAL_RE = /密碼錯誤|已停用|查無|嘗試次數過多|缺少參數|不允許|unknown action|登入已失效|不能開這一頁/;            /* 明確答案：不重試 */
+  var PING_KEY = '__auth_ping_ts', MEM = {};
+  var PASS_KEY = 'dash_pass', RECHECK_MS = 3600000, STAY = 'tablet_i18n';   /* STAY＝登出時留著的那一頁（門市平板給客人看的食譜） */
+  var OUT_RE = /^(dash_auth_|st_pw_\d|rcp:cred)|^(hub_unlocked|hub_unlocked_ttl|hub_role|hub_view|dc_auth_v1|sw_auth_v1|hqreview_auth|ann:pw|ann:pub|sv:pw|pm:pw|ph_pw)$/;   /* 登出要清的：各頁登入紀錄與各系統自己記的登入 */
+  function noop(){}
+  function rid(){ return Date.now().toString(36) + Math.floor(Math.random() * 1e8).toString(36); }
+  function ls(){ try { return window.localStorage || null; } catch(_){ return null; } }
+  function ss(){ try { return window.sessionStorage || null; } catch(_){ return null; } }
+  function get(k){
+    var v = null, l = ls(), s = ss();
+    try { if (l) v = l.getItem(k); } catch(_){}
+    if (v == null) { try { if (s) v = s.getItem(k); } catch(_){} }
+    if (v == null && Object.prototype.hasOwnProperty.call(MEM, k)) v = MEM[k];
+    return v;
+  }
+  function del(k){
+    var l = ls(), s = ss();
+    try { if (l) l.removeItem(k); } catch(_){}
+    try { if (s) s.removeItem(k); } catch(_){}
+    delete MEM[k];
+  }
+  function setLocal(k, v){ var l = ls(); if (!l) return false; try { l.setItem(k, v); return true; } catch(_){ return false; } }
+  function evict(k, v){   /* 空間滿：從最大的暫存刪起，每刪一筆就再試寫一次 */
+    var l = ls(), list = [], i;
+    if (!l) return false;
+    try { for (i = 0; i < l.length; i++) { var x = l.key(i); if (x && CACHE_RE.test(x)) list.push([x, (l.getItem(x) || '').length]); } } catch(_){ return false; }
+    list.sort(function(a, b){ return b[1] - a[1]; });
+    for (i = 0; i < list.length; i++) {
+      try { l.removeItem(list[i][0]); } catch(_){}
+      if (setLocal(k, v)) return true;
+    }
+    return false;
+  }
+  function put(k, v){   /* 回傳存到哪裡：'local'／'session'／'memory' */
+    var s = ss(), l;
+    v = String(v);
+    if (setLocal(k, v) || evict(k, v)) { try { if (s) s.removeItem(k); } catch(_){} delete MEM[k]; return 'local'; }
+    try { l = ls(); if (l) l.removeItem(k); } catch(_){}
+    try { if (s) { s.setItem(k, v); delete MEM[k]; return 'session'; } } catch(_){}
+    MEM[k] = v; return 'memory';
+  }
+  function jsonp(qs, onData, onFail){   /* 送一發；回傳「收掉這一發」的函式（之後晚到的回應被吃掉，不報錯） */
+    var name = '__ac' + rid(), s = document.createElement('script'), over = false;
+    function end(){ if (over) return false; over = true; window[name] = noop; if (s.parentNode) s.parentNode.removeChild(s); return true; }
+    window[name] = function(d){ if (end()) onData(d); };
+    s.onerror = function(){ if (end()) onFail(); };
+    s.src = AUTH_API + '?' + qs + '&callback=' + name;
+    (document.head || document.documentElement).appendChild(s);
+    return end;
+  }
+  function parse(t){   /* 權限中心一律回 callback(...)（不帶 callback 參數時名字就是 callback）→ 剝掉外層；日後改回純 JSON 也吃 */
+    var m = /^\s*[\w$.]+\(([\s\S]*)\)\s*;?\s*$/.exec(t);
+    return JSON.parse(m ? m[1] : t);
+  }
+  function call(qs, onData, onFail){   /* 送一發（見 ④）：先 fetch 不帶 Google cookie，fetch 本身出錯才改走 JSONP；回傳「收掉這一發」的函式 */
+    var over = false, ac = null, endJ = null;
+    function end(){ if (over) return false; over = true; if (ac) { try { ac.abort(); } catch(_){} } if (endJ) endJ(); return true; }
+    function give(f, d){ setTimeout(function(){ f(d); }, 0); }   /* 移出 promise 鏈，閘門程式出錯時 console 看得到 */
+    if (!window.fetch) return jsonp(qs, onData, onFail);
+    try { ac = window.AbortController ? new AbortController() : null; } catch(_){ ac = null; }
+    fetch(AUTH_API + '?' + qs + '&callback=__acf', ac ? { credentials: 'omit', cache: 'no-store', signal: ac.signal } : { credentials: 'omit', cache: 'no-store' })
+      .then(function(r){
+        if (over) return;
+        if (!r.ok) { if (end()) give(onFail); return; }   /* Google 回 404／5xx＝跟 JSONP 的 onerror 一樣，交給上層補發 */
+        return r.text().then(function(t){
+          var d;
+          try { d = parse(t); } catch(_){ if (end()) give(onFail); return; }   /* 回的是 HTML 錯誤頁 */
+          if (end()) give(onData, d);
+        });
+      })
+      .catch(function(){   /* fetch 本身失敗（CORS 被擋、網路、錯誤頁沒帶 CORS 標頭）→ 這一發改走 JSONP */
+        if (over) return;
+        endJ = jsonp(qs, function(d){ if (end()) onData(d); }, function(){ if (end()) onFail(); });
+      });
+    return end;
+  }
+  function mark(){ try { var l = ls(); if (l) l.setItem(PING_KEY, String(Date.now())); } catch(_){} }
+  function warm(nav){   /* nav＝馬上要換頁（hub 點卡片）：改用 keepalive，換頁後請求照樣送達 */
+    var last = 0, now = Date.now(), l = ls();
+    try { last = Number(l && l.getItem(PING_KEY)) || 0; } catch(_){}
+    if (now - last >= 0 && now - last < 90000) return false;
+    mark();
+    if (nav && window.fetch) {
+      try { fetch(AUTH_API + '?action=ping&callback=__acnav', { mode: 'no-cors', credentials: 'omit', keepalive: true, cache: 'no-store' }).catch(noop); return true; } catch(_){}
+    }
+    (function ping(k){
+      var t = setTimeout(function(){ end(); if (k < 2) ping(k + 1); }, 8000);
+      var end = call('action=ping', function(){ clearTimeout(t); }, function(){ clearTimeout(t); if (k < 2) setTimeout(function(){ ping(k + 1); }, 2500); });
+    })(1);
+    return true;
+  }
+  function read(qs, cb, prog){   /* 唯讀請求（verify、login、admin_list）＝可以安全重送 */
+    var t0 = Date.now(), done = false, n = 0, live = 0, ends = [], timers = [], lastErr = '';
+    function finish(r){
+      var i;
+      if (done) return;
+      done = true;
+      for (i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+      for (i = 0; i < ends.length; i++) ends[i]();
+      if (r && r.ok) mark();
+      cb(r);
+    }
+    function fail(){
+      finish({ ok: false, net: true, error: navigator.onLine === false ? '這台裝置目前沒有網路，請確認 Wi-Fi 後再按一次'
+        : lastErr ? '權限中心暫時無法回應，請稍後再按一次（' + lastErr.slice(0, 60) + '）'
+        : '連不上權限中心，請檢查網路後再按一次' });
+    }
+    function again(){
+      if (n < 3 && Date.now() - t0 < 26000) timers.push(setTimeout(fire, 700));
+      else if (live <= 0) fail();
+    }
+    function fire(){
+      if (done || n >= 3) return;
+      n++; live++;
+      if (n > 1 && prog) { try { prog('連線較慢，自動重試中（第 ' + n + ' 次）…'); } catch(_){} }
+      ends.push(call(qs, function(d){
+        live--;
+        if (done) return;
+        if (d && d.ok) return finish(d);
+        if (d && (d.locked || d.expired || d.denied || FINAL_RE.test(String(d.error || '')))) return finish(d);
+        lastErr = String((d && d.error) || lastErr);   /* 其他錯誤（GAS 例外、空回應）＝暫時性 → 補下一發 */
+        again();
+      }, function(){ live--; if (!done) again(); }));
+    }
+    fire();
+    timers.push(setTimeout(fire, 6000), setTimeout(fire, 14000), setTimeout(fail, 32000));
+  }
+  function verify(dash, pwd, cb, prog){   /* rq＝這一次按鈕的編號，補發的幾發都一樣（現在的 GAS 不看它；日後 GAS 可用它讓同一次按鈕的錯誤密碼只算 1 次） */
+    read('action=verify&dashboard=' + encodeURIComponent(dash) + '&pwd=' + encodeURIComponent(pwd) + '&rq=' + rid(), cb, prog);
+  }
+  /* ── ⑤ v3 通行證 ──  一張＝{t 通行證, i 身分代號, n 身分名稱, l 是誰（新品申請表身分才有）, x 到期時間, g 能開的頁, a 權限後台(edit／view／空), c 上次回權限中心確認的時間} */
+  function plist(){   /* 還沒過期的通行證 */
+    var a, out = [], now = Date.now(), i, p;
+    try { a = JSON.parse(get(PASS_KEY) || '[]'); } catch(_){ a = null; }
+    if (!a || !a.length) return out;
+    for (i = 0; i < a.length; i++) { p = a[i]; if (p && p.t && p.g && p.g.length != null && Number(p.x) > now) out.push(p); }
+    return out;
+  }
+  function psave(a){ if (a.length) put(PASS_KEY, JSON.stringify(a)); else del(PASS_KEY); }
+  function lv(a){ return a === 'edit' ? 2 : a === 'view' ? 1 : 0; }
+  function covers(q, p){   /* q 這張完全包含 p（能開的頁、效期、權限後台都不輸） */
+    var i;
+    if (Number(q.x) < Number(p.x) || lv(q.a) < lv(p.a)) return false;
+    for (i = 0; i < p.g.length; i++) if (q.g.indexOf(p.g[i]) < 0) return false;
+    return true;
+  }
+  function tidy(a){   /* 被別張完全包含的丟掉；兩張一樣大留後面那張（較新） */
+    var out = [], i, j, drop;
+    for (i = 0; i < a.length; i++) {
+      drop = false;
+      for (j = 0; j < a.length && !drop; j++) if (j !== i && covers(a[j], a[i]) && !(covers(a[i], a[j]) && i > j)) drop = true;
+      if (!drop) out.push(a[i]);
+    }
+    return out;
+  }
+  function keepPass(r){   /* 把 login 回來的通行證收進來 */
+    var a = plist(), out = [], i;
+    for (i = 0; i < a.length; i++) if (a[i].t !== r.token) out.push(a[i]);
+    out.push({ t: r.token, i: r.ident || '', n: r.ident_name || '', l: r.label || '', x: Number(r.exp) || 0, g: r.grants || [], a: r.admin || '', c: Date.now() });
+    psave(tidy(out));
+  }
+  function pass(id){   /* 能開這一頁的通行證（有好幾張拿權限最大的）；不給 id＝手上權限最大的那張；沒有回 null */
+    var a = plist(), best = null, i;
+    for (i = 0; i < a.length; i++) if ((!id || a[i].g.indexOf(id) >= 0) && (!best || a[i].g.length > best.g.length)) best = a[i];
+    return best;
+  }
+  function can(id){ return !!pass(id); }
+  function token(id){ var p = pass(id); return p ? p.t : ''; }   /* 給後端驗的那一串（當密碼送） */
+  function login(pwd, dash, cb, prog){   /* dash＝在哪一頁登入（可空）。回應多 here（這一頁開不開得了）、need（開不了時要哪個身分）、ident_name */
+    read('action=login&dashboard=' + encodeURIComponent(dash || '') + '&pwd=' + encodeURIComponent(pwd) + '&rq=' + rid(), function(r){
+      if (r && !r.ok && /unknown action/.test(String(r.error || ''))) {   /* 權限中心被退回舊版 → 照舊只驗這一頁 */
+        if (!dash) return cb({ ok: false, legacy: true, error: '權限中心目前是舊版，請到各儀表板頁輸入密碼' });
+        return verify(dash, pwd, function(r2){ if (r2) r2.legacy = true; cb(r2); }, prog);
+      }
+      if (r && r.ok && r.token) { try { keepPass(r); } catch(_){} }
+      cb(r);
+    }, prog);
+  }
+  function patch(tok, fn){   /* 改某一張通行證（fn 回 null＝收掉） */
+    var a = plist(), out = [], i, q;
+    for (i = 0; i < a.length; i++) {
+      if (a[i].t === tok) { q = fn(a[i]); if (q) out.push(q); }
+      else out.push(a[i]);
+    }
+    psave(out);
+  }
+  function recheck(cb){   /* cb(changed)：changed＝有通行證被收掉或能開的頁變了 */
+    var a = plist(), now = Date.now(), todo = [], left, changed = false, i;
+    for (i = 0; i < a.length; i++) if (!(now >= Number(a[i].c) && now - Number(a[i].c) < RECHECK_MS)) todo.push(a[i].t);
+    left = todo.length;
+    if (!left) { if (cb) cb(false); return; }
+    function one(tok){
+      function done(){ if (--left <= 0 && cb) cb(changed); }
+      function later(){ patch(tok, function(p){ p.c = Date.now() - RECHECK_MS + 300000; return p; }); done(); }   /* 連不上：5 分鐘後再問，不動通行證 */
+      patch(tok, function(p){ p.c = now; return p; });   /* 先記「問過了」，同時開著的其他分頁就不會重複問 */
+      call('action=check&token=' + encodeURIComponent(tok), function(d){
+        if (d && d.ok && d.token === tok) {
+          patch(tok, function(p){
+            var g = d.grants || [];
+            if (g.join('|') !== p.g.join('|') || (d.admin || '') !== p.a) changed = true;
+            p.g = g; p.a = d.admin || ''; p.n = d.ident_name || p.n; p.x = Number(d.exp) || p.x; p.c = Date.now();
+            return p;
+          });
+          return done();
+        }
+        if (d && d.expired) { patch(tok, function(){ return null; }); changed = true; return done(); }
+        later();
+      }, later);
+    }
+    for (i = 0; i < todo.length; i++) one(todo[i]);
+  }
+  function logout(){
+    var a = plist(), keep = [], ks = [], i, k;
+    for (i = 0; i < a.length; i++) if (a[i].i === 'page' && a[i].g.length === 1 && a[i].g[0] === STAY) keep.push(a[i]);
+    psave(keep);
+    function scan(st){ var j, x; if (!st) return; try { for (j = 0; j < st.length; j++) { x = st.key(j); if (x && OUT_RE.test(x) && x !== 'dash_auth_' + STAY) ks.push(x); } } catch(_){} }
+    scan(ls()); scan(ss());
+    for (k in MEM) if (Object.prototype.hasOwnProperty.call(MEM, k) && OUT_RE.test(k) && k !== 'dash_auth_' + STAY) ks.push(k);
+    for (i = 0; i < ks.length; i++) del(ks[i]);
+  }
+  window.__dashAuth = { api: AUTH_API, ver: 3, get: get, put: put, del: del, warm: warm, read: read, verify: verify, call: call,   /* call＝只送一發（admin-auth 的寫入用） */
+    login: login, pass: pass, can: can, token: token, recheck: recheck, logout: logout };
+})();
+/* ===== AUTH-CORE v3 END ===== */
+/* 2026-07-30 儀表板權限閘門 v1：密碼由「權限中心」GAS 集中管理（Sheet dim_auth），每頁獨立密碼＋TTL
+   2026-10-02 v2（待處理事項 1002 #3）：連線與儲存改用上方 AUTH-CORE（自動重試／預熱／空間滿不卡）。
+   2026-11-18 v3（密碼重建第 2 段）：登入一次整站通行。①手上有能開這一頁的通行證 → 直接進，不問密碼 ②舊版登入紀錄／緊急繞過（dash_auth_<id> = {exp}，沒有 p 記號）效期內照舊放行
+   ③都沒有才出密碼框；輸入任何一個身分的密碼都可以（門市／體驗中心／老闆…），權限中心認出身分後發通行證，之後其他頁不用再輸入。密碼對但這一頁開不了 → 告訴他要用哪一種密碼。
+   本段各儀表板一字不差，只有 DASH_ID、DASH_NAME 兩行不同（P&L 放行旗標、食譜簽核連結也寫在這裡，依 DASH_ID 生效）。 */
+(function(){
+  var DASH_ID = 'tablet_i18n';
+  var DASH_NAME = '平板外語食譜';   /* 與 dim_auth 的 name 欄一致 */
+  var KEY = 'dash_auth_' + DASH_ID, A = window.__dashAuth;
+  /* 只有食譜系統：2026-09-29 B 階段簽核連結（#sign=）不經本頁密碼，改由簽核頁用簽核人 PIN 驗證（看內容一定要 PIN）；
+     簽核頁不載入其他分頁的資料，換成其他網址會整頁重新載入、重新過這道密碼 */
+  if (DASH_ID === 'recipe' && /^#sign=/.test(location.hash || '')) { window.__SIGN_MODE = true; return; }
+  /* 放行旗標：P&L 靠 __pnlAuthed／__pnlStartApp 決定何時開始抓資料（2026-08-12c，見該頁 autoLoginFromHub）；其他頁多一個旗標無影響 */
+  function pass(){
+    window['__' + DASH_ID + 'Authed'] = true;
+    var f = window['__' + DASH_ID + 'StartApp'];
+    if (f) { window['__' + DASH_ID + 'StartApp'] = null; f(); }
+  }
+  /* 有能開這一頁的通行證 → 把這一頁的登入紀錄對齊通行證（P&L、訂位、月會自己的程式還在讀這一格；p:1＝這筆是跟著通行證的，通行證沒了就不算數） */
+  function live(){
+    var p = A.pass(DASH_ID), o = null;
+    if (!p) return false;
+    try { o = JSON.parse(A.get(KEY) || 'null'); } catch(_){}
+    if (!(o && o.p && o.exp === p.x)) A.put(KEY, JSON.stringify({ exp: p.x, p: 1 }));
+    return true;
+  }
+  if (live()) {
+    pass();
+    /* 背景確認通行證還有效（每張每小時最多問一次）。被收回（密碼換了、停用、換組）→ 清掉這一頁的紀錄，下次開頁就要重新登入；不打斷正在用的人 */
+    A.recheck(function(changed){ if (changed && !A.can(DASH_ID)) A.del(KEY); });
+    return;
+  }
+  try {
+    var o = JSON.parse(A.get(KEY) || 'null');
+    if (o && !o.p && o.exp && Date.now() < o.exp) { pass(); return; }      /* 舊版登入紀錄／緊急繞過：效期內 → 放行 */
+  } catch(_){}
+  A.del(KEY);
+  document.documentElement.style.visibility = 'hidden';
+  /* 2026-08-05 效能：閘門顯示的同時先 ping 預熱權限中心 GAS，使用者輸完密碼時引擎已暖機（2026-10-02 起全站 90 秒節流＋沒回應補一次） */
+  A.warm();
+  function show(){
+    var me = A.pass();   /* 已經登入、但這一頁開不了的人：告訴他現在是誰 */
+    var d = document.createElement('div');
+    d.id = 'authGate';
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#4A3228;display:flex;align-items:center;justify-content:center;visibility:visible';
+    d.innerHTML = '<div style="background:#fff;border-radius:14px;padding:28px 26px;width:min(320px,86vw);text-align:center;font-family:system-ui">'
+      + '<div style="font-size:17px;font-weight:800;color:#4A3228;margin-bottom:4px">🔐 ' + (DASH_NAME || document.title.split(/[|｜—]/)[0].trim() || '儀表板') + '</div>'
+      + '<div style="font-size:12px;color:#6F4E45;margin-bottom:14px">請輸入密碼<br>登入一次，其他頁面不用再輸入</div>'
+      + '<div id="agWho" style="font-size:12px;color:#8B3A2A;font-weight:700;margin:-6px 0 12px;display:none"></div>'
+      + '<div style="position:relative">'
+      + '<input id="agPwd" type="password" autocomplete="new-password" name="pw-' + DASH_ID + '" data-lpignore="true" data-1p-ignore style="width:100%;box-sizing:border-box;padding:10px 40px 10px 10px;border:1px solid #D8C8BE;border-radius:8px;font-size:15px">'
+      + '<button type="button" id="agEye" aria-label="顯示密碼" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);border:none;background:none;font-size:16px;cursor:pointer;padding:4px;line-height:1">👁</button>'
+      + '</div>'
+      + '<div id="agErr" style="color:#C43030;font-size:12px;min-height:16px;margin:6px 0"></div>'
+      + '<button id="agBtn" style="width:100%;padding:10px;border:none;border-radius:8px;background:#7B4B36;color:#fff;font-size:15px;font-weight:700;cursor:pointer">進入</button>'
+      + '<div style="margin-top:12px"><a href="hub.html" style="font-size:12px;color:#6F4E45">⬅ 回首頁</a></div></div>';
+    document.body.appendChild(d);
+    var inp = document.getElementById('agPwd'), btn = document.getElementById('agBtn'), err = document.getElementById('agErr'), who = document.getElementById('agWho');
+    if (me && me.n && who) { who.textContent = '目前登入的是「' + me.n + '」，這一頁要用更高一層的密碼'; who.style.display = 'block'; }
+    /* 2026-09-03 修跨頁自動填入污染：瀏覽器可能在建立後才把別頁已存密碼填進來，分三個時點強制清空 */
+    inp.value=''; setTimeout(function(){ inp.value=''; }, 60); setTimeout(function(){ inp.value=''; }, 300);
+    var eye = document.getElementById('agEye');
+    if (eye) eye.onclick = function(){
+      var showPw = inp.type === 'password';
+      inp.type = showPw ? 'text' : 'password';
+      eye.textContent = showPw ? '🙈' : '👁';
+      inp.focus();
+    };
+    var busy = false;   /* 驗證中再按 Enter／進入不重送 */
+    function go(){
+      var v = (inp.value||'').trim(); if (!v || busy) return;
+      busy = true; btn.disabled = true; btn.textContent = '驗證中…'; err.textContent = '';
+      A.login(v, DASH_ID, function(r){
+        busy = false; err.style.color = '#C43030';
+        if (r && r.ok && r.here !== false) {
+          /* 有通行證 → live() 記成跟著通行證的紀錄；權限中心是舊版（沒有通行證）→ 照舊只記這一頁 */
+          if (!live()) A.put(KEY, JSON.stringify({ exp: Date.now() + (Number(r.ttl_hours) || 12) * 3600 * 1000 }));
+          /* 2026-08-05 效能：比照 POS 08-03 修法，不再 location.reload()。
+             頁面在輸入密碼期間已於遮罩後完成資料載入與渲染，重整會全部重跑（多等 5-15 秒），
+             改為就地拆除遮罩即可。 */
+          if (d && d.parentNode) d.parentNode.removeChild(d);
+          document.documentElement.style.visibility = '';
+          pass();
+        } else {
+          var _msg = (r && r.error) || '驗證失敗';
+          if (r && r.ok) {   /* 密碼是對的（已登入成那個身分），只是這一頁開不了 */
+            _msg = '這是「' + (r.ident_name || '其他身分') + '」的密碼，開不了這一頁' + (r.need ? '。這一頁要用：' + r.need + ' 的密碼' : '');
+            inp.value = '';
+            if (who) who.style.display = 'none';
+          }
+          /* 2026-09-03 只在密碼錯誤時附加說明，連線失敗／逾時／已停用維持原文。
+             2026-10-02 也只有密碼錯誤才清空欄位；連不上時保留密碼，直接再按一次「進入」即可 */
+          else if (_msg.indexOf('密碼錯誤') > -1) { _msg += '（欄位若已被瀏覽器預填，請先清空再輸入）'; inp.value = ''; }
+          err.textContent = _msg;
+          btn.disabled = false; btn.textContent = '進入';
+          if (eye && inp.type !== 'password') { inp.type = 'password'; eye.textContent = '👁'; }
+          inp.focus();
+        }
+      }, function(t){ err.style.color = '#6F4E45'; err.textContent = t; });
+    }
+    btn.onclick = go;
+    inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') go(); });
+    setTimeout(function(){ inp.focus(); }, 150);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+  else show();
+})();
+</script>
+<style>
+:root{--brown:#40210f;--y:#fdd35d;--bg:#fbf7f3;--line:#e6d8cf;--muted:#8a7a70;--ok:#2f7d4f;--warn:#b86e00;--bad:#c43030}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--brown);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans",sans-serif}
+#authGate{top:0;right:0;bottom:0;left:0}
+.top{background:var(--brown);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px}
+.top h1{margin:0;font-size:20px;flex:1}
+.stb{flex:0 0 auto;font:inherit;font-size:15px;font-weight:800;color:var(--brown);background:var(--y);border:0;border-radius:999px;padding:8px 14px;cursor:pointer;max-width:55vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs{display:flex;gap:8px;padding:12px 16px 0}
+.tabs button{font:inherit;font-size:16px;font-weight:800;padding:9px 16px;border-radius:999px;border:2px solid var(--line);background:#fff;color:var(--brown);cursor:pointer}
+.tabs button.on{background:var(--brown);border-color:var(--brown);color:#fff}
+.tip{margin:12px 16px 0;padding:10px 14px;background:#fff8e6;border:1px solid #f0dca8;border-radius:12px;font-size:14px;line-height:1.6}
+.sum{padding:10px 16px 0;font-size:15px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;padding:12px 16px 24px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card h3{margin:0;padding:10px 12px;font-size:18px;display:flex;align-items:center;gap:8px}
+.card h3 .st{margin-left:auto;font-size:12px;font-weight:800;border-radius:999px;padding:2px 9px}
+.st.ok{background:#e3f3e9;color:var(--ok)}.st.old{background:#fff1d6;color:var(--warn)}.st.no{background:#fde4e4;color:var(--bad)}
+.ph{width:100%;height:210px;background:#f1e9e2;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;overflow:hidden}
+.ph img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.meta{padding:8px 12px 0;font-size:13px;color:var(--muted);min-height:20px}
+.act{padding:10px 12px 12px}
+.btn{display:block;width:100%;font:inherit;font-size:17px;font-weight:800;padding:12px;border-radius:12px;border:0;background:var(--y);color:var(--brown);cursor:pointer;text-align:center}
+.btn.sec{background:#efefef;font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.up{padding:0 12px 12px;display:none}
+.up.on{display:block}
+.up label{display:block;font-size:13px;color:var(--muted);margin:8px 0 3px}
+.up input{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--brown)}
+.up .row{display:flex;gap:8px;margin-top:10px}
+.up .row .btn{flex:1}
+.up .msg{font-size:13px;min-height:18px;margin-top:6px}
+.prev{width:100%;max-height:260px;object-fit:contain;background:#000;border-radius:8px;display:block;margin-top:4px}
+table.ov{border-collapse:collapse;margin:12px 16px 24px;background:#fff;font-size:14px;min-width:640px}
+.ovw{overflow-x:auto}
+table.ov th,table.ov td{border:1px solid var(--line);padding:7px 8px;text-align:center;white-space:nowrap}
+table.ov th{background:#f6efe8}
+table.ov td.n{text-align:left;font-weight:700}
+table.ov td.ok{color:var(--ok)}table.ov td.old{color:var(--warn);background:#fffaf0}table.ov td.no{color:var(--bad);background:#fff6f6}
+.empty{padding:30px 16px;text-align:center;font-size:17px;color:var(--muted)}
+.stp{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9550;background:#fff8e6;overflow-y:auto}
+.stp-in{max-width:760px;margin:0 auto;padding:6vh 16px 40px}
+.stp-h{font-size:26px;font-weight:800;text-align:center;margin-bottom:18px}
+.stp-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.stp-g button{min-height:64px;font:inherit;font-size:20px;font-weight:800;color:var(--brown);background:#fff;border:2px solid var(--line);border-radius:14px;cursor:pointer;padding:8px 10px}
+.stp-g button .n{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.stp-g button.on{background:var(--y);border-color:#e7b93a}
+.stp-x{display:block;margin:20px auto 0;font:inherit;font-size:17px;padding:10px 26px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--brown);cursor:pointer}
+.big{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9600;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.big img{max-width:96vw;max-height:92vh}
+.dlg{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9700;background:rgba(64,33,15,.55);display:flex;align-items:center;justify-content:center}
+.dlg .box{background:#fff;border-radius:14px;padding:22px;width:min(340px,90vw)}
+.dlg input{width:100%;padding:10px;font-size:16px;border:1px solid var(--line);border-radius:8px;margin:10px 0}
+.dlg button{width:100%;padding:10px;border:none;border-radius:8px;background:#7b4b36;color:#fff;font-size:16px;font-weight:700}
+.foot{padding:4px 16px 30px;font-size:13px;color:var(--muted)}
+.foot a{color:var(--muted)}
+@media(max-width:480px){.grid{grid-template-columns:1fr;padding:10px}.stp-g{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stp-g button{font-size:17px}.stb{font-size:13px;padding:7px 11px}.tip{margin:10px 10px 0}.tabs{padding:10px 10px 0}.sum{padding:8px 10px 0}}
+</style>
+</head>
+<body>
+<div class="top"><h1>📷 取放區照片</h1><button type="button" class="stb" id="stb" data-st="1">📍 選店別</button></div>
+<div class="tabs"><button type="button" data-tab="mine" class="on">本店照片</button><button type="button" data-tab="all">12 店總覽</button></div>
+<div class="tip">📌 <b>拍法</b>：站在客人拿東西的位置，<b>橫拍</b>，把整區拍進去；光線要亮，不要拍到客人的臉。擺放有改就重拍一張換掉。照片會給客人在平板食譜上看，用來找東西放在哪裡。</div>
+<div class="sum" id="sum"></div>
+<div id="main"><div class="empty">讀取中…</div></div>
+<div class="foot">照片超過 90 天會標「該重拍」。換照片時舊的照片伺服器會留最近 3 張。<a href="tablet-recipe.html">🌏 平板食譜</a>　<a href="hub.html">⬅ 回首頁</a></div>
+<input type="file" id="file" accept="image/*" capture="environment" style="display:none">
+<script>
+(function () {
+  'use strict';
+  var STORES = [[1, '台中精明店'], [2, '台中草悟道店'], [3, '台北南京店'], [4, '台北士林店'], [5, '台南Focus店'], [6, '新竹文化店'], [7, '新北板橋店'], [8, '新北新店店'], [9, '桃園中壢店'], [10, '桃園藝文店'], [11, '吳寶春信義A13店'], [12, '吳寶春高雄SKM店']];
+  var OLD_DAYS = 90, SIDE = 1280, MAX_BYTES = 300 * 1000;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function stName(n) { for (var i = 0; i < STORES.length; i++) if (STORES[i][0] === n) return STORES[i][1]; return ''; }
+  function stParse(v) { var n = parseInt(String(v == null ? '' : v).replace(/[^0-9]/g, ''), 10); return n >= 1 && n <= 12 ? n : 0; }
+  function urlStore() { try { return stParse(new URLSearchParams(location.search).get('s')); } catch (e) { return 0; } }
+  function today() { var d = new Date(Date.now() + 8 * 3600 * 1000); return d.toISOString().slice(0, 10); }
+  function ageDays(shot) { var t = Date.parse(String(shot || '') + 'T00:00:00+08:00'); return isNaN(t) ? 9999 : Math.floor((Date.now() - t) / 86400000); }
+
+  var S = { store: urlStore() || stParse(lsGet('tr:store')), tab: 'mine', areas: null, items: [], cand: '', imgs: {}, busy: '' };
+  if (S.store) lsSet('tr:store', String(S.store));
+
+  /* 閘門輸入的密碼先記著；通過閘門才存成這台的平板密碼（跟平板食譜同一個 tr:tpw） */
+  document.addEventListener('input', function (e) { if (e.target && e.target.id === 'agPwd') S.cand = e.target.value.trim(); }, true);
+  function tpw() { return lsGet('tr:tpw') || ''; }
+
+  function post(path, body) {
+    var b = {}, k; for (k in body) b[k] = body[k]; b.tpw = tpw();
+    var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 60000) : 0;
+    return fetch(path, { method: 'POST', body: JSON.stringify(b), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.text(); }, function () { throw { msg: '連線失敗或太久沒有回應' }; })
+      .then(function (t) { clearTimeout(tm); var j = null; try { j = JSON.parse(t); } catch (e) { throw { msg: '伺服器回應看不懂（可能正在更新，請 1～2 分鐘後再試）' }; } if (j && j.code === 'auth') throw { auth: 1, msg: j.msg }; return j; });
+  }
+  /* 平板密碼不對或還沒存 → 問一次再試 */
+  function call(path, body) {
+    var run = function () { return post(path, body); };
+    return (tpw() ? run() : askPw('請輸入平板密碼（輸入一次，這台會記住）').then(run)).catch(function (e) {
+      if (e && e.auth) return askPw('平板密碼不對或已更換，請重新輸入').then(run);
+      throw e;
+    });
+  }
+  function askPw(msg) {
+    return new Promise(function (res) {
+      var d = document.createElement('div'); d.className = 'dlg';
+      d.innerHTML = '<div class="box"><div style="font-weight:800;font-size:17px">🔐 平板密碼</div><div style="font-size:13px;color:#6f4e45;margin-top:4px">' + esc(msg) + '</div>'
+        + '<input type="password" id="spPw" autocomplete="new-password"><button type="button" id="spPwOk">確定</button></div>';
+      document.body.appendChild(d);
+      var inp = $('spPw'); setTimeout(function () { inp.value = ''; inp.focus(); }, 60);
+      var ok = function () { var v = inp.value.trim(); if (!v) return; d.parentNode.removeChild(d); lsSet('tr:tpw', v); res(v); };
+      $('spPwOk').onclick = ok; inp.onkeydown = function (e) { if (e.key === 'Enter') ok(); };
+    });
+  }
+
+  function renderStore() { $('stb').textContent = S.store ? '📍 ' + stName(S.store) : '📍 選店別'; }
+  function pickStore(first) {
+    var w = document.createElement('div'); w.className = 'stp';
+    w.innerHTML = '<div class="stp-in"><div class="stp-h">📍 你是哪一家店？</div><div class="stp-g">'
+      + STORES.map(function (s) { return '<button type="button" data-sn="' + s[0] + '"' + (s[0] === S.store ? ' class="on"' : '') + '>' + esc(s[1]) + '<span class="n">' + s[0] + ' 店</span></button>'; }).join('')
+      + '</div>' + (first ? '' : '<button type="button" class="stp-x" data-sx="1">取消</button>') + '</div>';
+    w.addEventListener('click', function (e) {
+      var t = e.target.closest && e.target.closest('[data-sn],[data-sx]'); if (!t) return;
+      e.stopPropagation(); w.parentNode.removeChild(w);
+      if (t.hasAttribute('data-sn')) setStore(Number(t.getAttribute('data-sn')));
+    });
+    document.body.appendChild(w);
+  }
+  function setStore(n) {
+    S.store = n; lsSet('tr:store', String(n));
+    try { var u = new URL(location.href); u.searchParams.set('s', String(n)); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { }
+    S.tab = 'mine'; renderStore(); renderTabs(); render();
+  }
+  function renderTabs() { [].forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.className = b.getAttribute('data-tab') === S.tab ? 'on' : ''; }); }
+
+  function itemOf(s, a) { for (var i = 0; i < S.items.length; i++) if (Number(S.items[i].s) === s && S.items[i].a === a) return S.items[i]; return null; }
+  function stClass(it) { return !it ? 'no' : ageDays(it.shot) > OLD_DAYS ? 'old' : 'ok'; }
+  function stText(it) { return !it ? '尚未拍' : ageDays(it.shot) > OLD_DAYS ? '該重拍' : '已拍'; }
+
+  function render() {
+    if (S.busy) return;   /* 上傳表單開著（可能正在打字）→ 不重畫，避免打斷中文選字 */
+    if (!S.areas) return;
+    if (S.tab === 'all') return renderAll();
+    if (!S.store) { $('sum').textContent = ''; $('main').innerHTML = '<div class="empty">請先選店別</div>'; return; }
+    var done = S.areas.filter(function (ar) { return itemOf(S.store, ar.a); }).length;
+    $('sum').textContent = stName(S.store) + '：已拍 ' + done + ' ／ ' + S.areas.length + ' 區';
+    $('main').innerHTML = '<div class="grid">' + S.areas.map(function (ar) {
+      var it = itemOf(S.store, ar.a), c = stClass(it);
+      return '<div class="card" data-a="' + ar.a + '"><h3>' + esc(ar.name) + '<span class="st ' + c + '">' + stText(it) + '</span></h3>'
+        + '<div class="ph" id="ph-' + ar.a + '">' + (it ? '讀取照片中…' : '還沒有照片') + '</div>'
+        + '<div class="meta">' + (it ? '拍攝 ' + esc(it.shot) + '（' + ageDays(it.shot) + ' 天前）・' + esc(it.who) + '・上傳 ' + esc(it.at) : '') + '</div>'
+        + '<div class="act"><button type="button" class="btn" data-shoot="' + ar.a + '">📷 ' + (it ? '重拍／換照片' : '拍照上傳') + '</button></div>'
+        + '<div class="up" id="up-' + ar.a + '"></div></div>';
+    }).join('') + '</div>';
+    S.areas.forEach(function (ar) { var it = itemOf(S.store, ar.a); if (it) showImg(S.store, ar.a, it.ver); });
+  }
+  function showImg(s, a, ver) {
+    var k = s + '|' + a + '|' + ver, put = function (src) { var el = $('ph-' + a); if (el && S.store === s) el.innerHTML = '<img src="' + src + '" alt="" data-big="1">'; };
+    if (S.imgs[k]) return put(S.imgs[k]);
+    call('/api/i18n/photo', { s: s, a: a }).then(function (j) {
+      if (!j.ok) { var el = $('ph-' + a); if (el) el.textContent = '照片讀不到：' + (j.msg || ''); return; }
+      S.imgs[k] = 'data:image/jpeg;base64,' + j.data.b64; put(S.imgs[k]);
+    }).catch(function (e) { var el = $('ph-' + a); if (el) el.textContent = '照片讀不到：' + (e.msg || e); });
+  }
+  function renderAll() {
+    var tot = 0, done = 0, old = 0;
+    var h = '<div class="ovw"><table class="ov"><tr><th>店</th>' + S.areas.map(function (ar) { return '<th>' + esc(ar.name) + '</th>'; }).join('') + '<th>完成</th></tr>';
+    STORES.forEach(function (s) {
+      var n = 0;
+      h += '<tr><td class="n">' + s[0] + ' ' + esc(s[1]) + '</td>' + S.areas.map(function (ar) {
+        var it = itemOf(s[0], ar.a), c = stClass(it); tot++; if (it) { done++; n++; } if (c === 'old') old++;
+        return '<td class="' + c + '">' + (it ? (c === 'old' ? '⚠️ ' : '✅ ') + esc(it.shot.slice(5)) : '❌') + '</td>';
+      }).join('') + '<td>' + n + '／' + S.areas.length + '</td></tr>';
+    });
+    $('sum').textContent = '12 店合計：已拍 ' + done + ' ／ ' + tot + ' 張' + (old ? '，其中 ' + old + ' 張超過 ' + OLD_DAYS + ' 天該重拍' : '');
+    $('main').innerHTML = h + '</table></div>';
+  }
+  function load() {
+    return call('/api/i18n/photos', {}).then(function (j) {
+      if (!j.ok) throw { msg: j.msg || '讀取失敗' };
+      S.areas = j.data.areas; S.items = j.data.items; render();
+    }).catch(function (e) { $('main').innerHTML = '<div class="empty">讀不到照片清單：' + esc(e.msg || e) + '<br><br><button type="button" class="btn sec" style="max-width:200px;margin:0 auto" id="retry">再試一次</button></div>'; });
+  }
+
+  /* 拍照 → 縮圖（長邊 1280、300KB 內的 JPG）→ 填拍照人、拍攝日期 → 上傳 */
+  var shootArea = '';
+  function loadImg(file) {
+    return new Promise(function (res, rej) {
+      var u = URL.createObjectURL(file), im = new Image();
+      im.onload = function () { res({ im: im, u: u }); };
+      im.onerror = function () { URL.revokeObjectURL(u); rej(new Error('這個檔案打不開（iPhone 的 HEIC 請改用「拍照」或先轉成 JPG）')); };
+      im.src = u;
+    });
+  }
+  function toJpg(file) {
+    return loadImg(file).then(function (r) {
+      var w = r.im.naturalWidth, h = r.im.naturalHeight, k = Math.min(1, SIDE / Math.max(w, h));
+      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(r.im, 0, 0, c.width, c.height); URL.revokeObjectURL(r.u);
+      var q = 0.85, url = c.toDataURL('image/jpeg', q);
+      while (url.length * 0.75 > MAX_BYTES && q > 0.4) { q -= 0.1; url = c.toDataURL('image/jpeg', q); }
+      if (url.length * 0.75 > MAX_BYTES) { var c2 = document.createElement('canvas'); c2.width = Math.round(c.width * 0.7); c2.height = Math.round(c.height * 0.7); c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height); url = c2.toDataURL('image/jpeg', 0.7); }
+      return { url: url, b64: url.split(',')[1], kb: Math.round(url.length * 0.75 / 1024), w: c.width, h: c.height };
+    });
+  }
+  function openUpload(a, pic) {
+    var box = $('up-' + a); if (!box) return;
+    S.busy = a;
+    box.innerHTML = '<img class="prev" src="' + pic.url + '" alt="">'
+      + '<div style="font-size:12px;color:#8a7a70;margin-top:4px">已縮成 ' + pic.w + '×' + pic.h + '、' + pic.kb + 'KB' + (pic.w < pic.h ? '　⚠️ 這張是直的，建議橫拍' : '') + '</div>'
+      + '<label for="who-' + a + '">拍照的人</label><input type="text" id="who-' + a + '" maxlength="20" autocomplete="off">'
+      + '<label for="shot-' + a + '">拍攝日期</label><input type="date" id="shot-' + a + '">'
+      + '<div class="row"><button type="button" class="btn sec" data-cancel="' + a + '">取消</button><button type="button" class="btn" data-send="' + a + '">⬆️ 上傳</button></div><div class="msg" id="msg-' + a + '"></div>';
+    box.className = 'up on'; box._pic = pic;
+    $('who-' + a).value = lsGet('sp:who') || ''; $('shot-' + a).value = today(); $('shot-' + a).max = today();
+    box.scrollIntoView({ block: 'nearest' });
+  }
+  function closeUpload(a) { var box = $('up-' + a); if (box) { box.className = 'up'; box.innerHTML = ''; box._pic = null; } S.busy = ''; }
+  function send(a) {
+    var box = $('up-' + a), pic = box && box._pic, who = $('who-' + a).value.trim(), shot = $('shot-' + a).value, msg = $('msg-' + a), btn = box.querySelector('[data-send]');
+    if (!who) { msg.style.color = '#c43030'; msg.textContent = '請填拍照的人'; $('who-' + a).focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(shot)) { msg.style.color = '#c43030'; msg.textContent = '請選拍攝日期'; return; }
+    lsSet('sp:who', who); btn.disabled = true; msg.style.color = '#8a7a70'; msg.textContent = '上傳中…';
+    call('/api/i18n/photo-put', { s: S.store, a: a, who: who, shot: shot, b64: pic.b64 }).then(function (j) {
+      if (!j.ok) throw { msg: j.msg || '上傳失敗' };
+      var it = j.data, i, rep = false;
+      for (i = 0; i < S.items.length; i++) if (Number(S.items[i].s) === it.s && S.items[i].a === it.a) { S.items[i] = it; rep = true; }
+      if (!rep) S.items.push(it);
+      S.imgs[it.s + '|' + it.a + '|' + it.ver] = pic.url;
+      closeUpload(a); render();
+    }).catch(function (e) { btn.disabled = false; msg.style.color = '#c43030'; msg.textContent = '沒有上傳成功：' + (e.msg || e) + '（照片還在，可以再按一次）'; });
+  }
+  $('file').addEventListener('change', function () {
+    var f = this.files && this.files[0], a = shootArea; this.value = ''; if (!f || !a) return;
+    var el = $('ph-' + a); if (el) el.textContent = '照片處理中…';
+    toJpg(f).then(function (pic) { var it = itemOf(S.store, a); if (it) showImg(S.store, a, it.ver); else if (el) el.textContent = '還沒有照片'; openUpload(a, pic); },
+      function (e) { if (el) el.textContent = e.message || '照片處理失敗'; });
+  });
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-st],[data-tab],[data-shoot],[data-send],[data-cancel],[data-big],#retry'); if (!t) return;
+    if (t.id === 'retry') { load(); return; }
+    if (t.hasAttribute('data-st')) { if (!S.busy) pickStore(false); return; }
+    if (t.hasAttribute('data-tab')) { if (S.busy) closeUpload(S.busy); S.tab = t.getAttribute('data-tab'); renderTabs(); render(); return; }
+    if (t.hasAttribute('data-shoot')) { if (S.busy && S.busy !== t.getAttribute('data-shoot')) closeUpload(S.busy); shootArea = t.getAttribute('data-shoot'); $('file').click(); return; }
+    if (t.hasAttribute('data-cancel')) { closeUpload(t.getAttribute('data-cancel')); return; }
+    if (t.hasAttribute('data-send')) { send(t.getAttribute('data-send')); return; }
+    if (t.hasAttribute('data-big')) { var b = document.createElement('div'); b.className = 'big'; b.innerHTML = '<img src="' + t.src + '" alt="">'; b.onclick = function () { b.parentNode.removeChild(b); }; document.body.appendChild(b); }
+  });
+
+  function start() { if (S.cand) lsSet('tr:tpw', S.cand); renderStore(); renderTabs(); load(); if (!S.store) pickStore(true); }
+  if (window.__tablet_i18nAuthed) start(); else window.__tablet_i18nStartApp = start;
+})();
+</script>
+</body>
+</html>
