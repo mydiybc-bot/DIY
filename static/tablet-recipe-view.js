@@ -4,7 +4,9 @@
    開場說明 → 封面 → 注意事項（要勾「已讀」才能往下）→ 拿托盤 → 步驟（黃色標題列、影片只在翻到那頁才載入＋重新載入鈕、
    大圖、內文、步驟清單）／食材頁（容器說明圖、依取放區分組＋「看位置」照片、塑膠碗／瓷碗圖示）→ 保存方式 → 完成。
    資料＝申請單 API i18nGet／i18nPreview 回的內容（i18n.gs i18nBuild_）。圖片影片直接用後台雲端同一個網址。
-   用法：TRView.mount(容器, 資料, 語言, { onExit: fn, preview: true/false }) → 回傳 { destroy } */
+   用法：TRView.mount(容器, 資料, 語言, { onExit: fn, preview: true/false, areaImg: fn }) → 回傳 { destroy }
+   2026-12-04 各店取放區照片（多店食譜第 3 段）：areaImg(取放區 id) 回這家店拍的照片（data: 網址；沒有回 ''）→ 取放區名稱旁放小縮圖、
+   「📍 在哪裡」改放大該店照片；該店沒拍 → 照舊用後台全公司共用那張（ar.img）。總部對照頁不給 areaImg，畫面不變。 */
 (function () {
   'use strict';
   var BACK = 'https://diybc.azurewebsites.net';
@@ -91,6 +93,7 @@
     + '.trv-cont .o{width:100%;font-size:calc(var(--u)*5);background:#efdfcf;margin-top:calc(var(--u)*2.5);padding:.2em 0}'
     + '.trv-area{padding:calc(var(--u)*3) calc(var(--u)*4) 0}.trv-aname{font-weight:800;font-size:calc(var(--u)*3.6);border-bottom:2px solid #efdfcf;padding-bottom:.3em;display:flex;align-items:center;gap:.5em}'
     + '.trv-where{border:1px solid #d8c8be;background:#fff;border-radius:999px;font-size:calc(var(--u)*2.6);padding:.2em .8em;cursor:pointer;color:#40210f;font-weight:700}'
+    + '.trv-athumb{height:calc(var(--u)*10);width:auto;max-width:calc(var(--u)*16);object-fit:cover;border-radius:.35em;border:2px solid #fdd35d;cursor:zoom-in;flex:0 0 auto;margin-left:auto}'
     + '.trv-ings{display:flex;flex-wrap:wrap;padding:.5em 0 0}.trv-ing{width:50%;display:flex;align-items:center;gap:.5em;font-size:calc(var(--u)*3.2);padding:.35em 0}'
     + '.trv-ing img{width:calc(var(--u)*8);flex:0 0 auto}.trv-ing .q{font-weight:800;white-space:nowrap}'
     + '.trv-ing .o{display:block;font-size:calc(var(--u)*2.9);color:#6b5242;font-weight:600;line-height:1.35}.trv-aname .o{font-size:calc(var(--u)*2.8);color:#6b5242;font-weight:600}'
@@ -171,7 +174,11 @@
           order.sort(function (a, b) { var ia = AREA_ORDER.indexOf(a), ib = AREA_ORDER.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
           order.forEach(function (a) {
             var ar = (data.areas || {})[a] || {}, list = groups[a].slice().sort(function (x, y) { var r = function (c) { return c === 'container1' ? 1 : c === 'container2' ? 2 : 0; }; return r(x.c) - r(y.c); });
-            var ao = AREA_ORIG[a] || ['', ar.en || '']; if (lang === 'en') ao = [ao[0], '']; if (lang === 'zh') ao = ['', '']; h += '<div class="trv-area"><div class="trv-aname"><span>' + esc(ar.name || '') + (origTxt(ao[0], ao[1]) ? ' <span class="o">' + esc(origTxt(ao[0], ao[1])) + '</span>' : '') + '</span>' + (ar.img ? ' <button type="button" class="trv-where" data-zoom="' + esc(abs(ar.img)) + '">📍 ' + esc(L.where) + '</button>' : '') + '</div><div class="trv-ings">'
+            var sp = '';
+            try { sp = opt.areaImg ? String(opt.areaImg(a) || '') : ''; } catch (e) { sp = ''; }
+            if (sp && !/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(sp)) sp = '';   /* 只收這家店照片的 data 網址 */
+            var zoom = sp || (ar.img ? abs(ar.img) : '');
+            var ao = AREA_ORIG[a] || ['', ar.en || '']; if (lang === 'en') ao = [ao[0], '']; if (lang === 'zh') ao = ['', '']; h += '<div class="trv-area"><div class="trv-aname"><span>' + esc(ar.name || '') + (origTxt(ao[0], ao[1]) ? ' <span class="o">' + esc(origTxt(ao[0], ao[1])) + '</span>' : '') + '</span>' + (zoom ? ' <button type="button" class="trv-where" data-zoom="' + esc(zoom) + '">📍 ' + esc(L.where) + '</button>' : '') + (sp ? '<img class="trv-athumb" src="' + esc(sp) + '" alt="" data-zoom="' + esc(sp) + '">' : '') + '</div><div class="trv-ings">'
               + list.map(function (g) { var ic = g.c === 'container1' ? BACK + '/img/pbowl.png' : g.c === 'container2' ? BACK + '/img/cbowl.png' : ''; return '<div class="trv-ing">' + (ic ? '<img src="' + ic + '" alt="">' : '') + '<span>' + esc(g.n) + ' <span class="q">' + esc(qtyTxt(g.q, g.u)) + '</span>' + (origTxt(g.zh, lang === 'en' ? '' : g.en) ? '<span class="o">' + esc(origTxt(g.zh, lang === 'en' ? '' : g.en)) + '</span>' : '') + '</span></div>'; }).join('') + '</div></div>';
           });
           h += '<div style="height:calc(var(--u)*14)"></div>';
