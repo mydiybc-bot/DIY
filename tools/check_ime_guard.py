@@ -44,6 +44,7 @@ REQUIRED = [
     'cookie-mold.html', 'cookie-mold-admin.html',   # AI 專屬餅乾模（2026-11-18 第二階段；姓名、退回原因要能打中文）
     'recipe-proto.html',   # 食譜新版面原型（2026-11-24 新建；只有閘門的密碼框，照規定放著）
     'work-app.html',   # 手機版工作清單 App（2026-11-26 新建；搜尋、留言、發工作要能打中文）
+    'store-photos.html',   # 📷 取放區照片（2026-12-04 新建；拍照人要能打中文）
 ]
 
 # 不加的頁面與原因
