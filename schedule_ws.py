@@ -91,6 +91,8 @@ BONUS_LEAVE_RE = re.compile(r"特休(?!取消)|病假|事假|喪假|婚假|產�
 BONUS_MEET_RE = re.compile(r"會議|區會|上課|內訓|培訓|教育訓練|研習|經管會")
 # 2026-12-04 營運長：事務班（舊標籤備品班、消毒作業）不算門市現場工時，日獎金的店日工時與個人計獎工時都扣掉
 BONUS_DUTY_RE = re.compile(r"事務班|備品班|消毒作業")
+BONUS_MEAL_GAP = 60   # 誤餐費：兩段之間空檔 ≤ 60 分鐘才當成「沒休到的休息」照算
+BONUS_ADJ_MAX = 200   # 日獎金手動備註字數上限
 
 # ── 2026-11-13 經營者裁定 104 標籤整合：20 個 → 13 個（12 月起的班表只用這 13 個）──
 # 104 用過的舊標籤刪不掉也不能停用，舊月份（11 月以前）的班表照樣讀得懂；新班表的範本只有新標籤。
@@ -4290,6 +4292,7 @@ def _emp_day_work(c, title=""):
     if not any_tag and (BONUS_MEET_RE.search(dtag) or BONUS_DUTY_RE.search(dtag)):
         return 0.0, f"整天「{dtag}」", [], [[_off_kind(dtag), tot, True]]
     work, why, away, off = 0.0, [], [], []
+    counted = []   # 算進本店工時的時段（誤餐費補休息用）
     for s_, e_, t, pz in c["segs"]:
         h = (_mins(e_) - _mins(s_)) / 60
         if BONUS_NOFLOOR_RE.search(t):
@@ -4312,6 +4315,14 @@ def _emp_day_work(c, title=""):
                 off.append([f"在{pz}", round(h, 2), False])
         else:
             work += h
+            counted.append((_mins(s_), _mins(e_)))
+    # 2026-12-04 經營者：有「誤餐費」的那天＝夥伴沒休息，兩段班中間的休息時間照算工時（只算 1 小時以內的空檔，分段班的長空檔不算）
+    if "誤餐費" in dtag or any("誤餐費" in (t or "") for _, _, t, _ in c["segs"]):
+        counted.sort()
+        gap = sum(b2[0] - a2[1] for a2, b2 in zip(counted, counted[1:]) if 0 < b2[0] - a2[1] <= BONUS_MEAL_GAP)
+        if gap:
+            work += gap / 60
+            off.append(["誤餐費休息照算", -round(gap / 60, 2), False])
     return round(work, 2), "、".join(why), away, off
 
 
@@ -4330,6 +4341,43 @@ def _off_kind(t):
     return t
 
 
+ADJ_DAY_RE = re.compile(r"^(?:\d{1,2}\s*[/／月]\s*)?(\d{1,2})\s*[日號]?\s*(.*)$")
+ADJ_H_RE = re.compile(r"^([+＋\-－])\s*(\d+(?:\.\d+)?)\s*(?:h|H|hr|小時)?$")
+
+
+def parse_bonus_adj(text, days):
+    """日獎金手動備註 → ({日: [("off", 原因) 或 ("h", ±時數, 原文)]}, [看不懂、當純說明的段落])。
+    寫法（2026-12-04 經營者：日獎金合計後面要有備註更改條件的空格）：
+      「15 補休」「11/15 特休」「15 不算」→ 那天整天不算；「15 +0.5h」「15 -2h」→ 那天加／扣時數；其他文字＝純說明"""
+    out, plain = {}, []
+    for part in re.split(r"[、，,；;\n]+", unicodedata.normalize("NFKC", str(text or ""))):
+        part = part.strip()
+        if not part:
+            continue
+        m = ADJ_DAY_RE.match(part)
+        d = int(m.group(1)) if m else 0
+        rest = (m.group(2) or "").strip() if m else ""
+        if not m or d not in days or not rest:
+            plain.append(part)
+            continue
+        mh = ADJ_H_RE.match(rest)
+        if mh:
+            v = float(mh.group(2)) * (-1 if mh.group(1) in "-－" else 1)
+            out.setdefault(d, []).append(("h", v, part))
+        elif BONUS_LEAVE_RE.search(rest) and "指休" not in rest and "挪假" not in rest or re.fullmatch(r"不算|整天不算|沒上班|未上班", rest):
+            out.setdefault(d, []).append(("off", rest, part))
+        else:
+            plain.append(part)
+    return out, plain
+
+
+def bonus_adj_clean(text):
+    t = re.sub(r"[\r\n\t]+", "，", str(text or "").replace("\u3000", " ")).strip(" ，")
+    if len(t) > BONUS_ADJ_MAX:
+        raise ValueError(f"備註最多 {BONUS_ADJ_MAX} 個字（現在 {len(t)} 字）")
+    return t
+
+
 def bonus_off_note(b, eid, trainee=False):
     """一位夥伴這個月日獎金的說明：哪些時數不算（依種類加總）＋發放條件。例：特休 2 天 16h、事務班 4h"""
     agg = {}
@@ -4341,8 +4389,9 @@ def bonus_off_note(b, eid, trainee=False):
             a = agg.setdefault(kind, {"h": 0.0, "d": 0})
             a["h"] += h
             a["d"] += 1 if whole else 0
-    parts = [f"{k} {a['d']} 天 {round(a['h'], 2):g}h" if a["d"] else f"{k} {round(a['h'], 2):g}h" for k, a in agg.items()]
-    out = ("不算：" + "、".join(parts)) if parts else ""
+    parts = [f"{k} {a['d']} 天 {round(a['h'], 2):g}h" if a["d"] else f"{k} {round(a['h'], 2):g}h" for k, a in agg.items() if a["h"] > 0]
+    plus = [f"{k} {round(-a['h'], 2):g}h" for k, a in agg.items() if a["h"] < 0]
+    out = "；".join(x for x in (("不算：" + "、".join(parts)) if parts else "", ("加算：" + "、".join(plus)) if plus else "") if x)
     if trainee:
         out = "；".join(x for x in (out, "實作夥伴：工時計入全店、不發獎金") if x)
     return out
@@ -4408,6 +4457,10 @@ def bonus_calc(st, ext=None):
     emps = tpl["info"]["emps"]
     own_ids = {e["id"] for e in emps}
     sup = (_support_index(st["ym"]).get(int(st["store"])) or {})
+    dset = {d["d"] for d in tpl["info"]["days"]}
+    adj, adj_plain = {}, {}
+    for eid, x in (st.get("bonus_adj") or {}).items():
+        adj[eid], adj_plain[eid] = parse_bonus_adj((x or {}).get("text"), dset)
     guests = {}   # 外店來支援的人：工號 → {id, name, from, days, work, bonus}
     days = {}
     by_emp = {e["id"]: 0 for e in emps}
@@ -4422,6 +4475,17 @@ def bonus_calc(st, ext=None):
             except ValueError:
                 continue
             w, why, away, off = _emp_day_work(c, tpl["info"]["title"])
+            for kind, v, src in (adj.get(e["id"]) or {}).get(d["d"]) or []:   # 2026-12-04 手動備註改計算
+                if kind == "off":
+                    if w > 0:
+                        off.append([f"手動「{src}」", round(w, 2), True])
+                    why = "、".join(x for x in (why, f"手動備註「{src}」整天不算") if x)
+                    w = 0.0
+                else:
+                    nw = max(0.0, round(w + v, 2))
+                    off.append([f"手動「{src}」", round(w - nw, 2), False])
+                    why = "、".join(x for x in (why, f"手動備註「{src}」") if x)
+                    w = nw
             if w <= 0 and not why:
                 continue
             trainee = "實作" in e["name"]
@@ -4466,8 +4530,10 @@ def bonus_calc(st, ext=None):
     rvx = st.get("rev") or {}
     out = {"days": days}
     notes = {e["id"]: bonus_off_note(out, e["id"], "實作" in e["name"]) for e in emps}   # 2026-12-04 日獎金合計後面的「說明」欄
+    adj_out = {eid: dict((st.get("bonus_adj") or {}).get(eid) or {}, plain=adj_plain.get(eid) or [],
+                         used=sum(len(v) for v in (adj.get(eid) or {}).values())) for eid in (st.get("bonus_adj") or {})}
     return {"days": days, "month": {"total": tot, "hit_days": hit_n, "cross_days": cross_n, "biz_days": biz, "by_emp": by_emp,
-                                    "notes": notes, "guests": sorted(guests.values(), key=lambda g: (g["from"], g["id"]))},
+                                    "notes": notes, "adj": adj_out, "guests": sorted(guests.values(), key=lambda g: (g["from"], g["id"]))},
             "rev_fetched": rvx.get("fetched"), "rev_error": rvx.get("error") or "", "rev_days": len(rev), "voucher_ok": rvx.get("voucher_ok", False)}
 
 
@@ -4538,7 +4604,8 @@ def bonus_xlsx(stores, ym):
                     kk = (int(k), a["store"])
                     away[kk] = round(away.get(kk, 0) + a["hours"], 2)
             note = ("；".join(f"{int(ym[4:])}/{d} 支援{STORES.get(sto, sto)}店 {h:g}h" for (d, sto), h in away.items()) + "（獎金算在被支援店）") if away else ""
-            note = "；".join(x for x in ((b["month"].get("notes") or {}).get(e["id"], ""), note) if x)   # 2026-12-04 不算的時數說明
+            note = "；".join(x for x in ((b["month"].get("notes") or {}).get(e["id"], ""), note,
+                                         ("手動備註：" + ((b["month"].get("adj") or {}).get(e["id"]) or {}).get("text", "")) if ((b["month"].get("adj") or {}).get(e["id"]) or {}).get("text") else "") if x)   # 2026-12-04 不算的時數說明＋手動備註
             ws1.append([store, STORES.get(store, ""), e["id"], e["name"], type_label(etype.get(e["id"], "")), days_on, work, b["month"]["by_emp"].get(e["id"], 0), note])
             row = [store, STORES.get(store, ""), e["id"], e["name"]]
             for d in info["days"]:
@@ -4586,6 +4653,8 @@ def bonus_xlsx(stores, ym):
         "店日工時＝當天在本店真正工作的時數合計：假別（特休、補休、病假…；當日標籤是特休／補休就整天不算）、會議／上課（舊標籤：交流會議、區會、內訓、經管會）、事務班（舊標籤：備品班、消毒作業）的時段不算；包館、帶新人照算；特休取消照常上班。",
         "跨店支援（崗位填別家店的時段）：那幾個小時算在「被支援的店」，用被支援店的營收與級距算獎金，列在被支援店底下（正職/兼職欄寫「外店支援」）；原店那幾個小時不算、備註欄會註明。被支援店的班表若本來就排了這位夥伴，以被支援店的班表為準，不重複算。",
         "級距（店日工時→營收門檻）：≤10h 10,000／≤20h 14,000／≤30h 29,000／≤40h 42,000／≤50h 53,000／≤60h 65,000／≤70h 77,000／≤80h 88,000／≤90h 100,000／≤100h 110,000；超過 100h 不發。",
+        "有「誤餐費*1」標籤的那天＝夥伴沒休息，兩段班中間 1 小時以內的休息時間照算工時。",
+        "工作台「備註（可改計算）」：「15 補休」「15 不算」＝那天整天不算；「15 +0.5h」「15 -2h」＝那天加／扣時數；其他文字只當說明（列在各店各人合計的備註欄）。",
         "達標＝獎金營收 ≥ 門檻（剛好等於也算）；營收 ≥ 下一級門檻＝跨級，獎金 ×2。",
         "每人日獎金＝200 元 × 個人計獎工時 ÷ 8 × 倍數（四捨五入）；名字含「實作」的實作夥伴工時計入全店、但不發。",
         "「沒有營收資料」：那天 POS 還沒進資料倉（當天與前一天常見），隔天再下載一次。",
@@ -5021,6 +5090,28 @@ def handle(path, body):
                 (notes.get(eid) or {}).pop(str(day), None)
                 if not notes.get(eid):
                     notes.pop(eid, None)
+            _save(st)
+            return 200, _public(st)
+
+    if act == "bonus_adj":   # 2026-12-04 經營者：日獎金合計後面的備註（可改計算，店長、總部都能填；記誰改、何時改）
+        try:
+            eid = str(body.get("emp") or "")
+            text = bonus_adj_clean(body.get("text"))
+        except (TypeError, ValueError) as ex:
+            return 400, {"ok": False, "error": str(ex)}
+        with lk:
+            st = _load(store, ym)
+            info = (st.get("template") or {}).get("info") or {}
+            if eid not in {e["id"] for e in info.get("emps") or []}:
+                return 400, {"ok": False, "error": "找不到這位夥伴"}
+            ba = st.setdefault("bonus_adj", {})
+            old = (ba.get(eid) or {}).get("text", "")
+            if text:
+                ba[eid] = {"text": text, "by": "總部" if str(who) == "hq" else f"{who} 號店", "at": dt.datetime.now(TW_TZ).strftime("%Y-%m-%d %H:%M")}
+            else:
+                ba.pop(eid, None)
+            st.setdefault("bonus_adj_log", []).append({"emp": eid, "old": old, "new": text, "by": str(who), "at": time.time()})
+            st["bonus_adj_log"] = st["bonus_adj_log"][-200:]
             _save(st)
             return 200, _public(st)
 
