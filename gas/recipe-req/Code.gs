@@ -26,7 +26,7 @@
 /* v17＝2026-10-17 經營者：檔期「類型」＝常態菜單（沒有結束日；核准寫對照表 次類別「無」、結束 2099-12-31、主類別＝POS 分類或「其他」）；fact_campaign 補「類型」欄（migrate_ ⑫ MIG_CTYPE）。 */
 /* v16＝2026-10-17 經營者：①同一檔期正式名稱不能重複（saveReq／formPatch／整檔送簽擋 code dupname）②表頭勾「改版既有甜點」(head.revise) → 核准時 BOM 表那支甜點原位整段換新（備份、還原放回）。 */
 /* v15＝2026-10-17 經營者：核准寫入採購時，申請單用到、主檔「停售」的品項自動改回在用（各店盤點看得到；最後有效日由 06:00 autodraft 依新檔期重算）；還原時改回停售；「不盤點」不動。 */
-var VERSION = 'recipe-req-v36';   /* 2026-11-05 v36：申請表連結上編輯檔期（新動作 linkCampEdit，只准改新增檔期表單那些欄，LINK_CAMP_RULES；要填名字）；連結也能改「📝 其他備註」（FORM_HEAD_RULES 加 P:head.note，雲端工作階段 73f623d）。v35：申請表連結上也能改檔期「參與門市」（新動作 linkCampStores，KEY_ACTS＋WRITES＋CAMP_TOUCH；要填名字）。v34：檔期「參與門市」（fact_campaign 最後一欄，migrate_ ⑬ MIG_STORES；saveCampaign_ 用 campStores_ 整理成「1,3,5」；核准寫新器具／模具標配只寫參與門市）。2026-10-19 v33：🌐 食譜翻譯加澳門英文（me）、英文（en）——三地確認用語可存這兩種語言（TR_LANGS）。v32：三地確認用語（分頁 tr_confirmed；動作 trConfList 讀、trConfirm／trConfDel 主廚或管理者）；📤 建新品項可一起填澳門中文／菲律賓英文／越南文名稱（nrIngCreate items[].tr），建好的記進確認用語、清對照表暫存。v31：🌐 食譜翻譯——tr_translate.gs 動作 trRecipe（讀一支食譜的匯出頁）、trDict（後台食材名稱對照表 10 語言＋各語言單位，暫存 6 小時）；都只讀、要身分密碼。2026-10-18 v30：五燈號配對的母體改全部年份（NM_MATCH_FROM 2000/01/01；驗證受測仍是 2026，NM_EVAL_FROM）；media_match 多更新日欄；nmKick agg 只重做彙整。v29：公版圖片／影片配對改五燈號（nm_match.gs：2026 年食譜、標題＋步驟文字＋最像的食譜；動作 nmEval 驗證）；nm_scan 多存步驟文字、寫 media_match、修更新日比對。2026-10-18 v28：新品申請表半成品的材料（payload.semi_items_new：🆕／停售／過季）核准時也建主檔、停售改回在用；不進甜點 BOM（qty 0、semiOnly）；newItemsPub 也列。2026-10-18 v27：🗂 找食譜——勾選後台食譜下載 Word（finder.gs、動作 rcpZip，要身分密碼、只讀）。2026-10-17 深夜 v26：lineage 家族也看相同步驟（shared_steps）、沒有直接關係的早期款自成源頭。v25：lineage 多回 cover_kb（封面檔大小）。v24：lineage 多回 cover（每款代表圖）。v23：🧬 食譜演化（lineage.gs、動作 lineage）；nm_scan 每日比對改 1 點 */   /* v14＝2026-10-08 經營者：申請表連結（整檔 &view=1）打開就是申請表本身，簽核的同仁可以改「新品研發工作申請單」（表頭），其他只有主廚能改 →
+var VERSION = 'recipe-req-v37';   /* 2026-12-04 v37：newItemsPub 每個品項多回 first（第一單處理），快取鍵 v9。2026-11-05 v36：申請表連結上編輯檔期（新動作 linkCampEdit，只准改新增檔期表單那些欄，LINK_CAMP_RULES；要填名字）；連結也能改「📝 其他備註」（FORM_HEAD_RULES 加 P:head.note，雲端工作階段 73f623d）。v35：申請表連結上也能改檔期「參與門市」（新動作 linkCampStores，KEY_ACTS＋WRITES＋CAMP_TOUCH；要填名字）。v34：檔期「參與門市」（fact_campaign 最後一欄，migrate_ ⑬ MIG_STORES；saveCampaign_ 用 campStores_ 整理成「1,3,5」；核准寫新器具／模具標配只寫參與門市）。2026-10-19 v33：🌐 食譜翻譯加澳門英文（me）、英文（en）——三地確認用語可存這兩種語言（TR_LANGS）。v32：三地確認用語（分頁 tr_confirmed；動作 trConfList 讀、trConfirm／trConfDel 主廚或管理者）；📤 建新品項可一起填澳門中文／菲律賓英文／越南文名稱（nrIngCreate items[].tr），建好的記進確認用語、清對照表暫存。v31：🌐 食譜翻譯——tr_translate.gs 動作 trRecipe（讀一支食譜的匯出頁）、trDict（後台食材名稱對照表 10 語言＋各語言單位，暫存 6 小時）；都只讀、要身分密碼。2026-10-18 v30：五燈號配對的母體改全部年份（NM_MATCH_FROM 2000/01/01；驗證受測仍是 2026，NM_EVAL_FROM）；media_match 多更新日欄；nmKick agg 只重做彙整。v29：公版圖片／影片配對改五燈號（nm_match.gs：2026 年食譜、標題＋步驟文字＋最像的食譜；動作 nmEval 驗證）；nm_scan 多存步驟文字、寫 media_match、修更新日比對。2026-10-18 v28：新品申請表半成品的材料（payload.semi_items_new：🆕／停售／過季）核准時也建主檔、停售改回在用；不進甜點 BOM（qty 0、semiOnly）；newItemsPub 也列。2026-10-18 v27：🗂 找食譜——勾選後台食譜下載 Word（finder.gs、動作 rcpZip，要身分密碼、只讀）。2026-10-17 深夜 v26：lineage 家族也看相同步驟（shared_steps）、沒有直接關係的早期款自成源頭。v25：lineage 多回 cover_kb（封面檔大小）。v24：lineage 多回 cover（每款代表圖）。v23：🧬 食譜演化（lineage.gs、動作 lineage）；nm_scan 每日比對改 1 點 */   /* v14＝2026-10-08 經營者：申請表連結（整檔 &view=1）打開就是申請表本身，簽核的同仁可以改「新品研發工作申請單」（表頭），其他只有主廚能改 →
    新動作 formPatch（KEY_ACTS：整檔連結通行碼 k＋rid＋填寫人名字；只准改 FORM_HEAD_RULES 列的表頭欄，走 patchReq_，再同步申請單表的名稱／定價等欄）。
    v13＝v13＝2026-10-08 經營者：新品申請表下方只留「產出申請表連結（整檔、唯讀）」「簽核通過→上傳採購系統」「上傳自己做食譜系統」，簽核改由主廚用 104 表單自己送 →
    ①新動作 listReqs（主廚／管理者：曾經送件過的全部申請單清單，給「重新載入申請表」選）②pushPurchase 帶 approved104＝主廚確認 104 已簽核通過：草稿／退回／送簽中 先改成「已核准」再寫採購（log 記一筆 approve104）。
@@ -2208,7 +2208,7 @@ function pushInfo_(rid) {
    不回定價、成本、用量、配方步驟、簽核人（BOM 表本來就公開、用量採購系統自己讀）。結果快取 2 分鐘，12 店同時開不會重讀試算表。 */
 var PUB_ST = { '已核准': 1, '已核准（採購寫入失敗）': 1, '已寫入採購': 1 };
 function newItemsPub_() {
-  var cache = CacheService.getScriptCache(), ck = 'pub:newitems:v8', hit = cache.get(ck);
+  var cache = CacheService.getScriptCache(), ck = 'pub:newitems:v9', hit = cache.get(ck);
   if (hit) { try { return JSON.parse(hit); } catch (e) { } }
   var t = load_('fact_recipe_req', true), ct = load_('fact_campaign'), camp = {};
   ct.rows.forEach(function (r) { camp[str_(r.campaign_id)] = r; });
@@ -2225,8 +2225,8 @@ function newItemsPub_() {
       var u = U[nm] || {};
       var o = { name: nm, is_new: !!l.is_new, vname: str_(l.vname).trim(), sticker: str_(l.sticker).trim(), supply: str_(l.supply).trim(),
         zone: str_(l.zone).trim(), container: str_(u['容器']).trim(), cat: str_(l.cat).trim(),   /* v8（2026-10-30）：品類別（食材／耗材／器具／模具），決策中心「新品・檔期」分類顯示 */
-        link: str_(u['購買連結']).trim(), vendor_override: str_(u['供應商覆寫']).trim(), note: str_(u['品項備註']).trim() };
-      return (o.vname || o.sticker || o.link || o.vendor_override || o.supply || o.note || o.zone || o.container || o.is_new) ? o : null;
+        link: str_(u['購買連結']).trim(), vendor_override: str_(u['供應商覆寫']).trim(), note: str_(u['品項備註']).trim(), first: str_(l.first).trim() };
+      return (o.vname || o.sticker || o.link || o.vendor_override || o.supply || o.note || o.zone || o.container || o.is_new || o.first) ? o : null;
     }).filter(Boolean);
     return { req_id: str_(r.req_id), status: str_(r.status), dessert: str_(h.fname).trim() || str_(h.name).trim() || str_(r['商品正式名稱']).trim() || str_(r['商品暫定名稱']).trim(),
       campaign: str_(c['檔期名稱']), from: normDate_(c['起']), to: normDate_(c['迄']), early: normDate_(c['自己人搶先開賣日']), lines: lines,
