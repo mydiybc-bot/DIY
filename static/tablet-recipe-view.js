@@ -102,6 +102,10 @@
     + '.trv-list h3{margin:0;background:#fdd35d;padding:.7em 1em;font-size:1em;position:sticky;top:0}'
     + '.trv-list button{display:flex;gap:.6em;width:100%;text-align:left;border:none;background:none;padding:.65em 1em;font-size:1em;color:#40210f;cursor:pointer;border-bottom:1px solid #e2d8d0}'
     + '.trv-list button.on{background:#fff3c4;font-weight:800}.trv-list .n{flex:0 0 2.2em;opacity:.7}'
+    + '.trv-sv{position:absolute;top:0;right:0;bottom:0;left:0;z-index:25;background:#fff;display:flex;flex-direction:column}'
+    + '.trv-sv iframe{flex:1 1 auto;width:100%;border:0}.trv-svbar{flex:0 0 auto;display:flex;justify-content:flex-end;padding:8px 12px;background:#fdf6e3;border-bottom:1px solid #eadfc6}'
+    + '.trv-svbar button{font-size:16px;padding:8px 18px;border-radius:999px;border:1px solid #c9b98f;background:#fff;color:#40210f;font-weight:700;cursor:pointer}'
+    + '.trv-sbtn{background:#ff8a3d;color:#fff}'
     + '.trv-lb{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:20;background:rgba(0,0,0,.86);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px}'
     + '.trv-lb img{max-width:96vw;max-height:84vh;object-fit:contain}.trv-lb button{font-size:18px;padding:8px 22px;border-radius:999px;border:none;font-weight:800}'
     + '.trv-toast{position:absolute;left:50%;top:40%;transform:translateX(-50%);background:#40210f;color:#fff;padding:.7em 1.4em;border-radius:999px;font-size:calc(var(--u)*3.2);z-index:30;font-weight:700}';
@@ -185,7 +189,10 @@
         slides.push({ kind: 'step', html: h, n: i });
       });
       if (data.pres) slides.push({ kind: 'fix', html: '<div class="trv-cover" style="height:100%;background-position:center;background-image:url(\'' + esc(abs(data.cover)) + '\')"></div><div class="trv-pres">' + esc(data.pres) + '</div>' });
-      slides.push({ kind: 'fix', html: '<div class="trv-done"><h2>🎉 ' + esc(L.done) + '</h2><p>' + esc(L.doneSub) + '</p><button type="button" class="trv-big" data-exit="1">' + esc(L.backMenu) + '</button></div>' });
+      var svUrl = ''; try { svUrl = opt.survey ? String(opt.survey(data) || '') : ''; } catch (e) { svUrl = ''; }   /* 2026-12-04 經營者：中文食譜做完接自建顧客問卷（survey.html，帶店號＋甜點名） */
+      slides.push({ kind: 'fix', html: '<div class="trv-done"><h2>🎉 ' + esc(L.done) + '</h2><p>' + esc(L.doneSub) + '</p>'
+        + (svUrl ? '<button type="button" class="trv-big trv-sbtn" data-survey="' + esc(svUrl) + '">📝 填寫問卷（約 1 分鐘）</button>' : '')
+        + '<button type="button" class="trv-big" data-exit="1">' + esc(L.backMenu) + '</button></div>' });
     }
     /* 畫整個畫面（第一次、步驟資料到了、讀不到時都重畫）：停在原本那一頁，不播翻頁動畫 */
     function paint() {
@@ -249,7 +256,7 @@
       root.appendChild(d);
     }
     root.addEventListener('click', function (e) {
-      var t = e.target.closest ? e.target.closest('[data-go],[data-to],[data-exit],[data-list],[data-reload],[data-zoom],[data-retry]') : null;
+      var t = e.target.closest ? e.target.closest('[data-go],[data-to],[data-exit],[data-list],[data-reload],[data-zoom],[data-retry],[data-survey]') : null;
       if (!t || !root.contains(t)) return;
       if (t.hasAttribute('data-go')) go(cur + Number(t.getAttribute('data-go')));
       else if (t.hasAttribute('data-to')) go(Number(t.getAttribute('data-to')));
@@ -258,7 +265,20 @@
       else if (t.hasAttribute('data-reload')) { var v = t.closest('.trv-slide').querySelector('video'); v.setAttribute('src', v.getAttribute('data-src')); v.load(); try { v.play(); } catch (e2) { } }
       else if (t.hasAttribute('data-zoom')) zoom(t.getAttribute('data-zoom'));
       else if (t.hasAttribute('data-retry')) { api.wait(); if (opt.onRetry) opt.onRetry(); }
+      else if (t.hasAttribute('data-survey')) openSurvey(t.getAttribute('data-survey'));
     });
+    /* 問卷：蓋在食譜上面開（同網站的 survey.html?embed=1）；客人送出後問卷頁通知 sv-done → 回選單；也可按「不填了」直接回選單 */
+    function exitAll() { destroy(); if (opt.onExit) opt.onExit(); }
+    function onSvMsg(e) { if (e.origin === location.origin && e.data && e.data.type === 'sv-done') exitAll(); }
+    function openSurvey(url) {
+      if (root.querySelector('.trv-sv')) return;
+      var d = document.createElement('div'); d.className = 'trv-sv';
+      d.innerHTML = '<div class="trv-svbar"><button type="button">✕ 不填了，回到選單</button></div><iframe title="顧客問卷"></iframe>';
+      d.querySelector('button').onclick = exitAll;
+      d.querySelector('iframe').src = url;
+      root.appendChild(d);
+      window.addEventListener('message', onSvMsg);
+    }
     /* 2026-11-04：整個食譜畫面永遠不可被捲動（舊版 Android／iOS 不支援 overflow:clip 時的保險） */
     root.addEventListener('scroll', function () { if (root.scrollLeft || root.scrollTop) { root.scrollLeft = 0; root.scrollTop = 0; } });
     /* 左右滑動（水平明顯大於垂直才算；在影片上也可以滑） */
@@ -273,7 +293,7 @@
     document.addEventListener('keydown', onKey);
     /* 禁止長按存圖、右鍵（注意事項第 4 條：不可拍攝或複製；擋不住截圖，只是不方便） */
     root.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    function destroy() { if (destroyed) return; destroyed = true; document.removeEventListener('keydown', onKey); root.querySelectorAll('video').forEach(function (v) { try { v.pause(); } catch (e) { } v.removeAttribute('src'); }); if (root.parentNode) root.parentNode.removeChild(root); }
+    function destroy() { if (destroyed) return; destroyed = true; document.removeEventListener('keydown', onKey); window.removeEventListener('message', onSvMsg); root.querySelectorAll('video').forEach(function (v) { try { v.pause(); } catch (e) { } v.removeAttribute('src'); }); if (root.parentNode) root.parentNode.removeChild(root); }
     host.appendChild(root);
     paint();
     var api = {
