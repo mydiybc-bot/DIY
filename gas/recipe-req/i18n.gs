@@ -859,7 +859,7 @@ function i18nPick_(p, auth) {
 function i18nPending_() {
   var pm = i18nPickMap_();   /* 沒勾的不翻（2026-10-26） */
   var ZM = i18nZMap_();   /* 中文原文（2026-11-24）：語言多一個 en；舊英文原文被中文版取代後不再翻 */
-  var src = i18nMeta_('i18n_src', I18N_SRC_HEAD).rows.filter(function (r) { return r.state === 'ok' && i18nOn_(pm, r.id) && !i18nZhOnly_(r.id, ZM); });   /* 中文試看的不翻（2026-11-17） */
+  var src = i18nMeta_('i18n_src', I18N_SRC_HEAD).rows.filter(function (r) { return r.state === 'ok' && i18nOn_(pm, r.id) && !i18nZhOnly_(r.id, ZM) && !(ZM[r.id] && ZM[r.id].s8); });   /* 8號店專用只做中文、不翻（2026-12-04） */   /* 中文試看的不翻（2026-11-17） */
   var rc = {}; i18nMeta_('i18n_rcp', I18N_RCP_HEAD).rows.forEach(function (r) { rc[r.key] = r; });
   var ok = {}; src.forEach(function (s) { ok[s.id] = 1; });
   var ret = i18nZRetired_(ZM, rc, ok);
@@ -994,7 +994,7 @@ function i18nStatus_() {
   var rcm = {}; rc.forEach(function (r) { rcm[r.key] = r; });
   var guide = {}; try { guide = i18nGuideNames_(); } catch (e) { }
   var pm = i18nPickMap_(), ZM = i18nZMap_();
-  src = src.filter(function (s) { return !i18nZhOnly_(s.id, ZM); });   /* 中文試看的不列在翻譯總表（2026-11-17） */
+  src = src.filter(function (s) { return !i18nZhOnly_(s.id, ZM) && !(ZM[s.id] && ZM[s.id].s8); });   /* 8號店專用也不列（2026-12-04） */   /* 中文試看的不列在翻譯總表（2026-11-17） */
   var okm = {}; src.forEach(function (s) { if (s.state === 'ok') okm[s.id] = 1; });
   var ret = i18nZRetired_(ZM, rcm, okm), retBy = {}; Object.keys(ret).forEach(function (k) { retBy[ret[k]] = k; });
   var matrix = src.filter(function (s) { return s.state === 'ok'; }).map(function (s) {

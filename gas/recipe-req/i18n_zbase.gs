@@ -19,6 +19,21 @@ var I18N_ZSRC_HEAD = ['id', 'name', 'old', 'on', 'steps', 'pair', 'at'];
 var I18N_ZITEM_HEAD = ['kind', 'zh', 'en', 'ja', 'ko', 'vi', 'id', 'th', 'how', 'at'];
 var I18N_ZSKIP = /訓練&材料|English Menu|台灣.*備份|備用/;   /* 只掛這些類別的不是客人用的 */
 var I18N_ZINCLUDE = { '12de8b02-128f-410c-90fd-4ca0e04f6d8c': '鳳梨酥' };   /* 類別不符也要收的（2026-11-24 經營者：「這個鳳梨酥要收進來」——中文版只掛「訓練&材料」，但平板一直有英文版 Pineapple Cake） */
+/* 8號店專用（2026-12-04 經營者：樂齡券 9 款＋半成品準備放進外語食譜「📍 8號店專用」，只有 8 號店看得到、先做中文）：
+   這裡列的後台食譜（不論啟用或停用、有沒有類別）直接用後台中文原文，只出現在平板「中文」（zh），不進外語待翻清單、翻譯總表、到店須知。
+   平板頁 tablet-recipe.html 認名稱裡的「8號店專用」→ 只給 8 號店、歸到 📍 類別。要加／拿掉就改這個清單再部署；拿掉後每天重抓會把它標成下架。 */
+var I18N_S8 = [
+  { id: '8841c2b5-d7d9-4f85-be72-dae89f5e197c', name: '8號店專用｜樂齡 小熊生巧克力蛋糕 (4吋)' },
+  { id: '98fc9a1b-4c02-41be-b7b5-b34057cf2ee0', name: '8號店專用｜樂齡 鐵觀音慕斯脆脆 (4吋)' },
+  { id: 'e5bd908d-7aa7-419d-8115-ed0529f1bfa7', name: '8號店專用｜樂齡 蜂蜜檸檬戚風 (4吋)' },
+  { id: '9f72f931-64ca-4a18-b076-8933fe6979a7', name: '8號店專用｜樂齡 薑餅人派對餅乾 (12片)' },
+  { id: '51baf6c7-a63d-4afe-b432-e39ce55d49c5', name: '8號店專用｜樂齡 動物奶油餅乾 (10片)' },
+  { id: '989eb689-1ce0-49eb-b473-43ad4dfa79e5', name: '8號店專用｜樂齡 茹茹的熊熊餅乾 (5片)' },
+  { id: 'ff66faa4-820d-41b5-9a38-cdeb1383e4e7', name: '8號店專用｜樂齡 伯爵茶司康 (4片)' },
+  { id: '1f9d04ab-3d70-41fe-b6a2-44bbf3cb5997', name: '8號店專用｜樂齡 蜂蜜檸檬瑪德蓮 (5個)' },
+  { id: 'c4f87c24-e03c-49c4-9101-70a7e93a8c80', name: '8號店專用｜樂齡 巧克力甜甜圈住你 (18個)' },
+  { id: 'd1fb1050-a26d-49e0-8bcc-aa31add0fda8', name: '8號店專用｜樂齡券 半成品準備' }
+];
 var I18N_ZCHEF = 'https://cdn.jsdelivr.net/gh/mydiybc-bot/DIY@f9e57f9cf05bd011524e2b4f21c6b40f284cfab4/media/tablet-intro/chef-bear-';
 var I18N_EN_TUT = 'https://diybcstorage.blob.core.windows.net/stepmedias/248973a1-3163-434a-83f0-1ced05c9d8fd/9866e7c2-138a-437e-88ec-67bfca5e0c8c.mp4?v=251031030624';   /* 英文共用教學影片（recipe-english-copy skill「二、圖片影片」） */
 var I18N_ZMD5 = {   /* 主圖／主影片（認檔案指紋 Content-MD5；每支食譜網址不同、檔案同一個） */
@@ -44,6 +59,7 @@ function i18nZMap_() {   /* i18n_zsrc 打開（on＝Y）的 → {id: {name, old,
   if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, I18N_ZSRC_HEAD.length).getDisplayValues().forEach(function (r) {
     if (r[0] && r[3] === 'Y') m[String(r[0]).trim().toLowerCase()] = { name: r[1], old: String(r[2] || '').trim().toLowerCase(), on: true, man: r[5] === '手動' };
   });
+  I18N_S8.forEach(function (z) { var id = String(z.id).toLowerCase(); if (!m[id]) m[id] = { name: z.name, old: '', on: true, man: false }; m[id].s8 = true; });   /* 8號店專用：一律當中文原文（2026-12-04） */
   return (I18N_ZM = m);
 }
 function i18nIsZ_(id, ZM) { return !!(ZM || i18nZMap_())[String(id || '').toLowerCase()]; }
@@ -142,8 +158,10 @@ NOAUTH.i18nZSet = 1; SELFLOCK.i18nZSet = 1;
 function i18nZSources_() {
   var ZM = i18nZMap_(), on = Object.keys(ZM).filter(function (id) { return ZM[id].on; });
   if (!on.length) return [];
-  return i18nZCands_().filter(function (c) { return ZM[c.id] && ZM[c.id].on; })
+  var out = i18nZCands_().filter(function (c) { return ZM[c.id] && ZM[c.id].on && !ZM[c.id].s8; })
     .map(function (c) { return { id: c.id, name: c.name, upd: c.upd, base: 'zh', old: ZM[c.id].old || '' }; });
+  I18N_S8.forEach(function (z) { out.push({ id: String(z.id).toLowerCase(), name: z.name, upd: '8號店專用 ' + z.name, base: 'zh', old: '' }); });   /* 不靠食譜演化表（停用、沒類別也收）；每天 06:30 全部重抓 */
+  return out;
 }
 /* 舊英文原文退場：中文版 6 種語言都能顯示（放行過）→ {舊 id: 中文 id}。rc＝{key: i18n_rcp 列}；okIds＝原文 ok 的中文 id（沒給就不檢查） */
 function i18nZRetired_(ZM, rc, okIds) {

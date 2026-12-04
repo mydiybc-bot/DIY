@@ -13,7 +13,7 @@ function guideSrc_(p) {
   if (!(p.pkey && i18nHash_(String(p.pkey)) === I18N_PREVIEW_HASH)) { Utilities.sleep(1000); throw fail_('要通行碼', 'auth'); }
   var ZM = i18nZMap_(), sm = i18nMeta_('i18n_src', I18N_SRC_HEAD), src = {};
   sm.rows.forEach(function (s) { src[s.id] = s; });
-  var list = Object.keys(ZM).filter(function (id) { return src[id] && src[id].state === 'ok'; })
+  var list = Object.keys(ZM).filter(function (id) { return !ZM[id].s8 && src[id] && src[id].state === 'ok'; })   /* 8號店專用不做到店須知（2026-12-04） */
     .map(function (id) { var s = src[id]; return { id: id, name: s.name, upd: s.upd, cover: s.cover }; });
   if (!p.ids) return { data: { at: now_(), count: list.length, items: list } };
   var ids = [].concat(p.ids).map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean);
